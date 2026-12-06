@@ -308,7 +308,13 @@
       "packages/shared/test/unit/rollout-bucket.test.ts",
       "packages/mcode-tools-host/test/unit/broker-endpoint.test.ts",
       "packages/mcode-tools-host/test/unit/integration.test.ts",
-      "packages/mcode-tools-host/test/unit/lease-broker-long-path.test.ts"
+      "packages/mcode-tools-host/test/unit/lease-broker-long-path.test.ts",
+      "packages/oauth-core/test/unit/registration-account-client.test.ts",
+      "packages/oauth-core/test/unit/registration-imap-code.test.ts",
+      "packages/oauth-core/test/unit/registration-imap-protocol.test.ts",
+      "packages/oauth-core/test/unit/registration-registrar.test.ts",
+      "packages/oauth-core/test/unit/registration-signing.test.ts",
+      "packages/tui/test/unit/cli-register-command.test.ts"
     ],
     "status-contract": [
       "packages/tui/test/unit/tui-build-mode-contract.test.ts"
