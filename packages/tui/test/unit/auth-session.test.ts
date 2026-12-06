@@ -253,6 +253,32 @@ it('loads a configured provider and stores its ready grant only in the credentia
     .rejects.toThrow('minimaxOAuthPool.provisioningProviders');
 });
 
+it('stops scheduling on interruption and leaves the same labels available for resumption', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'mcode-tui-provision-abort-'));
+  roots.push(dataDir);
+  const scope = { dataDir, region: 'en', buildEnv: 'test' } as const;
+  const input = { provider: 'manual', count: 5 };
+  const plan = await planAccountProvisioning(scope, input, false);
+  const controller = new AbortController();
+  const started = Promise.withResolvers<void>();
+  let active = 0;
+  const signIn = vi.fn(async (label: string) => {
+    active += 1;
+    if (active === 4) started.resolve();
+    await new Promise<void>((resolve) => controller.signal.addEventListener('abort', () => resolve(), { once: true }));
+    if (label === 'auto-001') return true;
+    throw controller.signal.reason;
+  });
+  const running = provisionAccounts(scope, plan, { signal: controller.signal, signIn, onStatus: vi.fn() });
+  await started.promise;
+  controller.abort();
+  expect((await running).map(({ status }) => status)).toEqual([
+    'added', 'pending', 'pending', 'pending', 'pending',
+  ]);
+  expect(signIn).toHaveBeenCalledTimes(4);
+  expect((await planAccountProvisioning(scope, input, false)).labels).toEqual(plan.labels);
+});
+
 it('merges quota reset times across writers and keeps regions independent', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'mcode-quota-cooldowns-'));
   roots.push(dataDir);
