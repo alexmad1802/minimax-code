@@ -150,6 +150,8 @@ export interface MCodeOAuthCoreOptions {
 
 export interface LoginOptions {
   onDeviceAuthorization?: (authorization: DeviceAuthorizationPrompt) => void;
+  /** Supply a ready grant after the login lease is acquired, or use device authorization. */
+  authorize?: (signal: AbortSignal) => Promise<OAuthTokenGrant | undefined>;
 }
 
 export interface DeviceAuthorizationPrompt {
@@ -655,6 +657,9 @@ export class MCodeOAuthCore {
       }
 
       try {
+        const provisioned = await options.authorize?.(signal);
+        assertLoginNotCancelled(signal);
+        if (provisioned) return await this.commitLogin(leaseId, provisioned, signal);
         const authorization = await this.options.oauthClient.startDeviceAuthorization({ signal });
         await this.publishAuthorizationProgress(leaseId, authorization);
         options.onDeviceAuthorization?.(toAuthorizationPrompt(authorization));

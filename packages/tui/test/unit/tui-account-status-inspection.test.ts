@@ -41,6 +41,17 @@ describe("MCode /status account presentation", () => {
     vi.useRealTimers();
   });
 
+  it("shows OAuth pool totals and the nearest cooldown reset", () => {
+    const output = formatTuiAccountStatus(undefined, { oauthPool: {
+      accountCount: 3, requests: 27, inputTokens: 110, outputTokens: 90,
+      totalTokens: 200, nextResetAtMs: nowMs,
+    } });
+    expect(output).toContain("MiniMax OAuth pool");
+    expect(output).toContain("Accounts: 3");
+    expect(output).toContain("Usage (24h): 27 requests · 200 tokens");
+    expect(output).toContain(`Next reset: ${new Date(nowMs).toISOString()}`);
+  });
+
   it("shows the editable profile name before the account email", () => {
     const output = formatTuiAccountStatus({
       ...normalizeAccountStatus({

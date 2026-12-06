@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { DeviceAuthorizationPrompt } from '@mavis/oauth-core';
+import type { DeviceAuthorizationPrompt, LoginOptions } from '@mavis/oauth-core';
 import type { McodeAuthApplication } from '../auth/application.js';
 import { markTuiAuthorizationUrl } from '../auth/authorization-url.js';
 import { createDefaultMcodeAuthApplication } from '../auth/factory.js';
@@ -11,13 +11,11 @@ import { prepareTuiDataDir } from '../runtime/data-dir.js';
 import {
   createMcodeOAuthBackupSession,
   createMcodeOAuthCooldownStore,
+  createMcodeOAuthUsageStore,
   isBackupAccountName,
-  listMcodeOAuthAccountNames,
 } from '../runtime/auth-session.js';
 import { resolveMcodeAuthEnvironment } from '../auth/environment.js';
 import type { MavisRegion } from '@mavis/config';
-
-const ACCOUNT_STATUS_CONCURRENCY = 16;
 
 type AuthProfile = Parameters<typeof createMcodeOAuthBackupSession>[0];
 type BackupSession = Pick<ReturnType<typeof createMcodeOAuthBackupSession>, 'login' | 'cancelLogin'>;
@@ -84,7 +82,7 @@ export async function runTuiLoginBatch(
   }
 }
 
-async function readAccountNames(file: string): Promise<string[]> {
+export async function readAccountNames(file: string): Promise<string[]> {
   const names = new Set<string>();
   const lines = (await readFile(file, 'utf8')).split(/\r?\n/u);
   for (const [index, line] of lines.entries()) {
@@ -100,11 +98,12 @@ async function readAccountNames(file: string): Promise<string[]> {
   return [...names];
 }
 
-async function signInBackup(
+export async function signInBackup(
   profile: AuthProfile,
   name: string,
   options: RunTuiAuthCommandOptions,
   signal?: AbortSignal,
+  authorize?: LoginOptions['authorize'],
 ): Promise<boolean> {
   signal?.throwIfAborted();
   const session = (options.createBackupSession ?? createMcodeOAuthBackupSession)(profile, name);
@@ -113,9 +112,16 @@ async function signInBackup(
   signal?.addEventListener('abort', cancel, { once: true });
   try {
     await session.login({
+      ...(authorize ? {
+        authorize: async (loginSignal) => {
+          const grant = await authorize(loginSignal);
+          if (grant) requestedAuthorization = true;
+          return grant;
+        },
+      } : {}),
       onDeviceAuthorization: (progress) => {
         requestedAuthorization = true;
-        showDeviceAuthorization(progress, options);
+        showDeviceAuthorization(progress, options, name);
       },
     });
     if (requestedAuthorization) {
@@ -130,13 +136,14 @@ async function signInBackup(
 function showDeviceAuthorization(
   progress: DeviceAuthorizationPrompt,
   options: RunTuiAuthCommandOptions,
+  account?: string,
 ): void {
   const writeError = options.writeError ?? ((value: string) => process.stderr.write(value));
   const authorizationUrl = markTuiAuthorizationUrl(
     progress.verificationUriComplete ?? progress.verificationUri,
   );
   writeError(
-    `Open: ${authorizationUrl}\nCode: ${progress.userCode}\nWaiting for authorization…\n`,
+    `${account ? `Account ${account}\n` : ''}Open: ${authorizationUrl}\nCode: ${progress.userCode}\nWaiting for authorization…\n`,
   );
   if (options.openBrowser === false) return;
   const openExternalTarget = options.openExternalTarget ?? createTuiExternalTargetOpener(process.cwd());
@@ -151,6 +158,7 @@ export async function runTuiLogout(options: RunTuiAuthCommandOptions = {}): Prom
     const session = createMcodeOAuthBackupSession(profile, options.account);
     const result = await session.logout({ revoke: true });
     await createMcodeOAuthCooldownStore(profile).clear(`backup:${options.account}`).catch(() => undefined);
+    await createMcodeOAuthUsageStore(profile).clear(`backup:${options.account}`).catch(() => undefined);
     return result.status === 'logout_pending'
       ? `Signed out locally from backup MiniMax account "${options.account}". Server revocation is pending.`
       : `Signed out of backup MiniMax account "${options.account}".`;
@@ -185,24 +193,6 @@ async function createAuthApplication(
     dataDir: await prepareDataDirFn(),
     ...(region ? { region } : {}),
   });
-}
-
-export async function runTuiAccounts(options: RunTuiAuthCommandOptions = {}): Promise<string> {
-  const profile = await authProfile(options);
-  const names = await listMcodeOAuthAccountNames(profile);
-  const lines: string[] = [];
-  for (let offset = 0; offset < names.length; offset += ACCOUNT_STATUS_CONCURRENCY) {
-    const chunk = await Promise.all(names.slice(offset, offset + ACCOUNT_STATUS_CONCURRENCY).map(async (name) => {
-      try {
-        const { status } = await createMcodeOAuthBackupSession(profile, name).getStatus();
-        return status === 'anonymous' ? undefined : `${name}\t${status}`;
-      } catch {
-        return `${name}\tunavailable`;
-      }
-    }));
-    for (const line of chunk) if (line) lines.push(line);
-  }
-  return lines.join('\n') || 'No backup MiniMax accounts configured.';
 }
 
 async function authProfile(options: RunTuiAuthCommandOptions) {

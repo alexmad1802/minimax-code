@@ -11,6 +11,7 @@ import type {
   TuiWorkspaceGitMetadata,
   TuiInstructionSource,
 } from '../../../runtime/port.js';
+import type { McodeOAuthPoolSummary } from '../../../runtime/auth-session.js';
 import {
   formatTuiPermissionMode,
   isDangerousTuiPermissionMode,
@@ -37,6 +38,7 @@ const WEEKLY_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
 export interface TuiStatusPresentationOptions {
   readonly version?: string;
   readonly accountLoading?: boolean;
+  readonly oauthPool?: McodeOAuthPoolSummary;
   readonly model?: TuiModel;
   /** Session-scoped think effort; falls back to the configured default level. */
   readonly effort?: string;
@@ -123,6 +125,17 @@ export function createTuiAccountStatusInspection(
       ],
     },
   ];
+  if (options.oauthPool) {
+    const { accountCount, totalTokens, requests, nextResetAtMs } = options.oauthPool;
+    sections.push({
+      title: 'MiniMax OAuth pool',
+      rows: [
+        { label: 'Accounts', value: String(accountCount) },
+        { label: 'Usage (24h)', value: `${requests} requests · ${totalTokens} tokens` },
+        { label: 'Next reset', value: nextResetAtMs ? new Date(nextResetAtMs).toISOString() : '—' },
+      ],
+    });
+  }
   sections.push({
     title: 'Model',
     rows: [

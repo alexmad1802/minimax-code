@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MavisBuildEnv, MavisRegion } from '@mavis/config';
@@ -7,12 +8,16 @@ import {
   HttpOAuthClient,
   migrateLegacyAuthNamespace,
   OAuthAccountCooldownStore,
+  OAuthAccountUsageStore,
+  DEFAULT_OAUTH_USAGE_WINDOW_MS,
   MCODE_OAUTH_SCOPES,
   requiresInteractiveLogin,
   resolveMCodeOAuthEndpointConfig,
   MCodeOAuthCore,
   type HttpOAuthClientOptions,
   type OAuthClient,
+  type OAuthAccountUsage,
+  type OAuthAccountTokenUsage,
 } from '@mavis/oauth-core';
 
 export interface CreateMcodeSharedAuthSessionOptions {
@@ -72,7 +77,7 @@ export function isBackupAccountName(name: string): boolean {
   return /^[a-z0-9][a-z0-9-]{0,63}$/u.test(name) && name !== 'primary';
 }
 
-type AuthProfile = Pick<CreateMcodeSharedAuthSessionOptions, 'dataDir' | 'region' | 'buildEnv'>;
+export type AuthProfile = Pick<CreateMcodeSharedAuthSessionOptions, 'dataDir' | 'region' | 'buildEnv'>;
 
 export async function listMcodeOAuthAccountNames(profile: AuthProfile): Promise<string[]> {
   const { namespaceHome } = createAuthNamespace(profile);
@@ -90,15 +95,23 @@ export async function listMcodeOAuthAccountNames(profile: AuthProfile): Promise<
 }
 
 export function createMcodeOAuthBackupSession(profile: AuthProfile, name: string): MCodeOAuthCore {
+  return createMcodeOAuthProfileSession(profile, name);
+}
+
+function createMcodeOAuthProfileSession(profile: AuthProfile, account?: string): MCodeOAuthCore {
   return createMcodeSharedAuthSession({
     ...profile,
-    account: name,
+    account,
     oauthEndpoints: resolveMCodeOAuthEndpointConfig(process.env, profile),
   });
 }
 
 export function createMcodeOAuthCooldownStore(profile: AuthProfile): OAuthAccountCooldownStore {
   return new OAuthAccountCooldownStore(createAuthNamespace(profile));
+}
+
+export function createMcodeOAuthUsageStore(profile: AuthProfile): OAuthAccountUsageStore {
+  return new OAuthAccountUsageStore(createAuthNamespace(profile));
 }
 
 export async function listMcodeOAuthBackups(profile: AuthProfile) {
@@ -123,5 +136,69 @@ export async function loadMcodeManagedOAuthAccounts(profile: AuthProfile) {
   return {
     backups: await listMcodeOAuthBackups(profile),
     cooldowns: createMcodeOAuthCooldownStore(profile),
+    usage: createMcodeOAuthUsageStore(profile),
   };
+}
+
+interface PoolAccount extends OAuthAccountUsage {
+  readonly label: string;
+  readonly status: 'signed-in' | 'expired' | 'exhausted';
+  readonly cooldownUntilMs: number | null;
+  readonly share: number;
+}
+
+export interface McodeOAuthPoolSummary extends OAuthAccountTokenUsage {
+  readonly accountCount: number;
+  readonly requests: number;
+  readonly nextResetAtMs: number | null;
+}
+
+/** Snapshot for the CLI and TUI. Status checks never refresh a credential over the network. */
+export async function readMcodeOAuthPool(profile: AuthProfile, windowMs = DEFAULT_OAUTH_USAGE_WINDOW_MS) {
+  const now = Date.now();
+  const [names, usage, cooldowns] = await Promise.all([
+    listMcodeOAuthAccountNames(profile),
+    createMcodeOAuthUsageStore(profile).read(windowMs, now),
+    createMcodeOAuthCooldownStore(profile).read(),
+  ]);
+  const labels = ['primary', ...names];
+  const entries: Omit<PoolAccount, 'share'>[] = [];
+  const empty = { requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, lastUsedAtMs: 0, windowStartedAtMs: now - windowMs };
+  for (let offset = 0; offset < labels.length; offset += 16) {
+    const chunk = await Promise.all(labels.slice(offset, offset + 16).map(async (label) => {
+      const primary = label === 'primary';
+      const state = await createMcodeOAuthProfileSession(profile, primary ? undefined : label).getStatus();
+      if (state.status === 'anonymous' || state.status === 'error' || state.status === 'logging_out' ||
+          state.status === 'logout_pending' || state.status === 'authorizing') return undefined;
+      const id = primary ? await readPrimaryPoolId(profile) : `backup:${label}`;
+      const cooldownUntilMs = id ? cooldowns.get(id) ?? null : null;
+      const status = cooldownUntilMs ? 'exhausted' : state.status === 'authenticated' || state.status === 'refreshing'
+        ? 'signed-in' : 'expired';
+      return { ...(id ? usage.get(id) ?? empty : empty), label, status, cooldownUntilMs } as const;
+    }));
+    for (const entry of chunk) if (entry) entries.push(entry);
+  }
+  const totals = entries.reduce<McodeOAuthPoolSummary>((sum, account) => ({
+    requests: sum.requests + account.requests,
+    inputTokens: sum.inputTokens + account.inputTokens,
+    outputTokens: sum.outputTokens + account.outputTokens,
+    totalTokens: sum.totalTokens + account.totalTokens,
+    nextResetAtMs: account.cooldownUntilMs === null ? sum.nextResetAtMs
+      : Math.min(account.cooldownUntilMs, sum.nextResetAtMs ?? Infinity),
+    accountCount: sum.accountCount + 1,
+  }), { requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, accountCount: 0, nextResetAtMs: null });
+  const accounts: PoolAccount[] = entries.map((entry) => ({
+    ...entry,
+    share: totals.totalTokens ? entry.totalTokens / totals.totalTokens : 0,
+  }));
+  return { windowMs, accounts, totals };
+}
+
+async function readPrimaryPoolId(profile: AuthProfile): Promise<string | undefined> {
+  const namespace = createAuthNamespace(profile);
+  const store = createCredentialStore({ authHome: namespace.namespaceHome, root: namespace.authHome });
+  const credential = await store.get(namespace.credentialKey);
+  if (!credential) return undefined;
+  // Match the resolver's legacy ID until the next primary login supplies an epoch.
+  return `primary:${credential.loginEpoch ?? createHash('sha256').update(credential.accessToken).digest('hex')}`;
 }

@@ -31,6 +31,7 @@ import {
   type SystemPromptOverrides,
 } from './system-prompt-options.js';
 import type { McodeTelemetryCliAction } from './telemetry-command.js';
+import type { McodeAccountsCliRequest, McodeAccountsOptions } from './accounts-command.js';
 
 export type { TuiInteractiveLaunchRequest } from './contract.js';
 
@@ -53,7 +54,7 @@ export interface CreateTuiProgramOptions {
   runLogin: (region?: MavisRegion, openBrowser?: boolean, lane?: string, account?: string) => Promise<void>;
   runLoginBatch?: (accountsFile: string, region?: MavisRegion, openBrowser?: boolean) => Promise<void>;
   runLogout: (region?: MavisRegion, account?: string) => Promise<void>;
-  runAccounts?: (region?: MavisRegion) => Promise<void>;
+  runAccounts?: (request: McodeAccountsCliRequest) => Promise<void>;
   runUpdate: () => Promise<void>;
   runProvider?: (request: McodeProviderCliRequest, lane?: string) => Promise<void>;
   runPlugin?: (request: McodePluginCliRequest, lane?: string) => Promise<void>;
@@ -203,12 +204,39 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
         : options.runLogout(commandOptions.region),
     );
 
-  program
+  const accounts = applyAccountsOptions(program
     .command('accounts')
-    .description('List MiniMax OAuth backups in this profile')
-    .option('--region <region>', 'account region: cn or global', parseLoginRegion)
-    .allowExcessArguments(false)
-    .action((commandOptions: { region?: MavisRegion }) => options.runAccounts?.(commandOptions.region));
+    .description('Manage the MiniMax OAuth account pool'))
+    .action((commandOptions: McodeAccountsOptions) =>
+      options.runAccounts?.({ ...commandOptions, action: 'list' }),
+    );
+  const accountOptions = <T extends McodeAccountsOptions>(opts: T) => {
+    const parent = accounts.opts<McodeAccountsOptions>();
+    return { ...parent, ...opts, browser: parent.browser !== false && opts.browser !== false };
+  };
+  applyAccountsOptions(accounts
+    .command('add')
+    .description('Authorize backup accounts with device login'))
+    .option('--count <N>', 'target number of automatically labeled accounts', parsePositiveSafeInteger)
+    .option('--labels-from <file>', 'authorize the backup labels in this UTF-8 file')
+    .action((opts: McodeAccountsOptions & { count?: number; labelsFrom?: string }) =>
+      options.runAccounts?.({ ...accountOptions(opts), action: 'add' }),
+    );
+  applyAccountsOptions(accounts
+    .command('provision')
+    .description('Authorize backups with a configured provisioning provider'))
+    .requiredOption('--provider <id>', 'registered provider ID', parseProvisioningProvider)
+    .requiredOption('--count <N>', 'target number of accounts for this provider', parsePositiveSafeInteger)
+    .action((opts: McodeAccountsOptions & { provider: string; count: number }) =>
+      options.runAccounts?.({ ...accountOptions(opts), action: 'provision' }),
+    );
+  applyAccountsOptions(accounts
+    .command('usage')
+    .description('Show rolling MiniMax OAuth usage for the pool'))
+    .option('--window <duration>', 'usage window, up to 7d (default: 24h)')
+    .action((opts: McodeAccountsOptions & { window?: string }) =>
+      options.runAccounts?.({ ...accountOptions(opts), action: 'usage' }),
+    );
 
   program
     .command('update')
@@ -588,4 +616,22 @@ function parsePositiveSafeInteger(value: string): number {
     throw new InvalidArgumentError('expected a positive safe integer');
   }
   return number;
+}
+
+function parseProvisioningProvider(value: string): string {
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(value)) {
+    throw new InvalidArgumentError('expected a provisioning provider ID');
+  }
+  return value;
+}
+
+function applyAccountsOptions(command: Command): Command {
+  return command
+    .option('--region <region>', 'account region: cn or global', parseLoginRegion)
+    .option('--data-dir <path>', 'use this data directory')
+    .option('--profile <name>', 'use this data profile')
+    .option('--dry-run', 'plan the operation without authorizing or reserving accounts')
+    .option('--json', 'write JSON to stdout')
+    .option('--no-browser', 'print device authorization links without opening the browser')
+    .allowExcessArguments(false);
 }

@@ -125,6 +125,7 @@ export interface TuiRuntimeAdapterOptions {
   tokenPlanAccountStatusGetter?: (options?: {
     readonly forceRefresh?: boolean;
   }) => Promise<TuiTokenPlanAccountStatus>;
+  getOAuthPoolSummary?: TuiRuntime["getOAuthPoolSummary"];
   feedback?: {
     prepare(input: {
       readonly description: string;
@@ -142,6 +143,7 @@ export interface TuiRuntimeAdapterOptions {
 }
 
 export class TuiRuntimeAdapter implements TuiRuntime {
+  readonly getOAuthPoolSummary: TuiRuntime["getOAuthPoolSummary"];
   private readonly cliService: CliService;
   private readonly context: TuiRuntimeAccessContext;
   private readonly workspaceAccess: TuiWorkspaceAccess;
@@ -172,6 +174,7 @@ export class TuiRuntimeAdapter implements TuiRuntime {
     this.cliService = cliService;
     const defaultAgentName = options.defaultAgentName ?? MINIMAX_CODE_DEFAULT_AGENT_NAME;
     this.tokenPlanAccountStatusGetter = options.tokenPlanAccountStatusGetter;
+    this.getOAuthPoolSummary = options.getOAuthPoolSummary;
     this.synchronizeAuth = options.synchronizeAuth;
     this.accountIdentityGetter = options.accountIdentityGetter;
     this.accountIdentityRefresher = options.accountIdentityRefresher;
