@@ -1025,6 +1025,38 @@ export interface TelemetryConfig {
   diagnostics?: boolean;
 }
 
+export interface MiniMaxOAuthPoolConfig {
+  policy?: "even" | "primary-first" | "least-used";
+  provisioningProviders?: Record<string, string>;
+}
+
+function parseMiniMaxOAuthPool(value: unknown): MiniMaxOAuthPoolConfig | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { policy, provisioningProviders } = value as Record<string, unknown>;
+  const providers =
+    provisioningProviders && typeof provisioningProviders === "object" &&
+    !Array.isArray(provisioningProviders)
+      ? Object.fromEntries(Object.entries(provisioningProviders).filter(
+          ([id, modulePath]) => /^[a-z0-9][a-z0-9-]{0,63}$/u.test(id) &&
+            typeof modulePath === "string" && modulePath.trim(),
+        ))
+      : undefined;
+  return {
+    ...(policy === "even" || policy === "primary-first" || policy === "least-used" ? { policy } : {}),
+    ...(providers ? { provisioningProviders: providers } : {}),
+  };
+}
+
+/** Read the explicit pool settings for a one-shot command without writing profile config. */
+export function readMiniMaxOAuthPoolConfig(configPath: string): MiniMaxOAuthPoolConfig | undefined {
+  try {
+    return parseMiniMaxOAuthPool(parseConfigText(fs.readFileSync(configPath, "utf8")).minimaxOAuthPool);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 export interface Config extends WorktreeConfig, PtcConfigFields, AdvisorConfigFields {
   logLevel: string;
   devPort: number;
@@ -1041,6 +1073,8 @@ export interface Config extends WorktreeConfig, PtcConfigFields, AdvisorConfigFi
   custom_provider?: CustomProvidersConfig;
   /** BYOK: active model source — 'token_plan' uses managed-login, 'minimax_api_key' uses user's own API key. */
   minimaxModelSource?: "token_plan" | "minimax_api_key";
+  /** Managed MiniMax Token Plan account selection and CLI provisioning. */
+  minimaxOAuthPool?: MiniMaxOAuthPoolConfig;
   nexus?: NexusConfig;
   /** Default model for new agents, format: "providerID/modelID" */
   defaultModel?: string;
@@ -2138,6 +2172,7 @@ export function resolveConfigFromRaw(
         raw.minimaxModelSource === "minimax_api_key")
         ? raw.minimaxModelSource
         : undefined,
+    minimaxOAuthPool: parseMiniMaxOAuthPool(raw.minimaxOAuthPool),
     nexus:
       raw.nexus != null &&
       typeof raw.nexus === "object" &&

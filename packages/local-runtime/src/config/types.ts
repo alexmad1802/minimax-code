@@ -71,6 +71,7 @@ export interface LocalRuntimeConfig {
   minimax_api?: LocalMinimaxApiConfig;
   custom_provider?: LocalCustomProvidersConfig;
   minimaxModelSource?: 'token_plan' | 'minimax_api_key';
+  minimaxOAuthPool?: Config['minimaxOAuthPool'];
   defaultModel?: string;
   defaultModelVariant?: string;
   permissionMode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'auto' | 'off';

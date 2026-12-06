@@ -90,6 +90,7 @@ export {
   BRAND,
   DEFAULT_PORT,
   getConfig,
+  readMiniMaxOAuthPoolConfig,
   resolvePromptConfig,
   resetConfig,
   setLegacyByokProviderMigrationEnabled,

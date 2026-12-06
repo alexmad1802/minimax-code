@@ -2040,10 +2040,11 @@ describe('MiniMax Token Plan OAuth backups', () => {
     backupCount: number,
     baseURL = 'https://agent.minimax.io/mavis/api/v1/llm/v1',
     cooldowns?: ManagedOAuthAccounts['cooldowns'],
+    pool: Pick<ManagedOAuthAccounts, 'policy' | 'usage'> = { policy: 'primary-first' },
   ) {
     const sent: string[] = [];
     const accounts = Array.from({ length: backupCount }, (_, index) => {
-      const id = `backup-${index + 1}`;
+      const id = `backup-${String(index + 1).padStart(3, '0')}`;
       return { id, getAccessToken: vi.fn(async () => id) };
     });
     const fetchImpl = vi.fn<typeof fetch>(async (_request, init) => {
@@ -2057,7 +2058,7 @@ describe('MiniMax Token Plan OAuth backups', () => {
     };
     const resolve = new LocalModelResolver({
       authContextGetter: () => auth,
-      listManagedOAuthAccounts: async () => ({ backups: accounts, cooldowns }),
+      listManagedOAuthAccounts: async () => ({ backups: accounts, cooldowns, ...pool }),
       providerConfig: { minimax: { options: { baseURL, authMode: 'managed-login' } } },
       fetchImpl,
     });
@@ -2081,7 +2082,7 @@ describe('MiniMax Token Plan OAuth backups', () => {
   }
 
   it('tries more accounts than the transport retry budget and skips spent accounts on later calls', async () => {
-    const h = fixture((token) => token === 'backup-12'
+    const h = fixture((token) => token === 'backup-012'
       ? success()
       : Response.json({ error: { type: 'insufficient_balance', message: '1008 insufficient balance' } }, {
           status: 402,
@@ -2091,7 +2092,7 @@ describe('MiniMax Token Plan OAuth backups', () => {
     expect(h.sent).toEqual(['primary', ...h.accounts.slice(0, 12).map((account) => account.id)]);
     expect(h.accounts[12]?.getAccessToken).not.toHaveBeenCalled();
     await expect(h.request()).resolves.toMatchObject({ stopReason: 'stop' });
-    expect(h.sent.at(-1)).toBe('backup-12');
+    expect(h.sent.at(-1)).toBe('backup-012');
     expect(h.sent.filter((token) => token === 'primary')).toHaveLength(1);
   });
 
@@ -2118,29 +2119,82 @@ describe('MiniMax Token Plan OAuth backups', () => {
   it('recognizes a quota failure delivered inside a stream before output', async () => {
     const h = fixture((token) => token === 'primary' ? sse([messageStart, limitError]) : success(), 1);
     await expect(h.request()).resolves.toMatchObject({ stopReason: 'stop' });
-    expect(h.sent).toEqual(['primary', 'backup-1']);
+    expect(h.sent).toEqual(['primary', 'backup-001']);
   });
 
   it('supports a stored primary OAuth login without a login epoch', async () => {
     const h = fixture((token) => token === 'primary' ? sse([messageStart, limitError]) : success(), 1);
     delete h.auth.loginEpoch;
     await expect(h.request()).resolves.toMatchObject({ stopReason: 'stop' });
-    expect(h.sent).toEqual(['primary', 'backup-1']);
+    expect(h.sent).toEqual(['primary', 'backup-001']);
   });
 
   it('reports the quota failure once every account has been tried', async () => {
     const h = fixture(() => sse([messageStart, limitError]), 2);
-    await expect(h.request()).resolves.toMatchObject({ stopReason: 'error' });
-    expect(h.sent).toEqual(['primary', 'backup-1', 'backup-2']);
+    await expect(h.request()).rejects.toThrow('quota reached for all available OAuth accounts');
+    expect(h.sent).toEqual(['primary', 'backup-001', 'backup-002']);
     await expect(h.request()).rejects.toThrow('credits exhausted or quota reached');
     expect(h.sent).toHaveLength(3);
   });
 
   it('keeps a partial reply on its original account', async () => {
-    const h = fixture(() => sse([messageStart, textStart, textDelta, limitError]), 1);
+    const record = vi.fn(async () => undefined);
+    const h = fixture((token) => token === 'primary'
+      ? sse([messageStart, textStart, textDelta, limitError]) : success(), 1, undefined, undefined, {
+        policy: 'primary-first',
+        usage: { read: async () => new Map(), record },
+      });
     await expect(h.request()).resolves.toMatchObject({ stopReason: 'error' });
     expect(h.sent).toEqual(['primary']);
     expect(h.accounts[0]?.getAccessToken).not.toHaveBeenCalled();
+    expect(record.mock.calls).toEqual([['primary:test-login', undefined]]);
+    await expect(h.request()).resolves.toMatchObject({ stopReason: 'stop' });
+    expect(h.sent).toEqual(['primary', 'backup-001']);
+    expect(record).toHaveBeenLastCalledWith('backup:backup-001', {
+      inputTokens: 1, outputTokens: 1, totalTokens: 2,
+    });
+  });
+
+  it('balances 1000 requests across ten OAuth accounts including primary by default', async () => {
+    const entries = new Map<string, { totalTokens: number; lastUsedAtMs: number }>();
+    let completed = 0;
+    const usage: NonNullable<ManagedOAuthAccounts['usage']> = {
+      read: async () => new Map(entries),
+      record: async (id, tokens) => {
+        entries.set(id, {
+          totalTokens: (entries.get(id)?.totalTokens ?? 0) + (tokens?.totalTokens ?? 0),
+          lastUsedAtMs: ++completed,
+        });
+      },
+    };
+    const h = fixture(() => success(), 9, undefined, undefined, { usage });
+    for (let count = 0; count < 1000; count += 1) await h.request();
+    const spent = [...entries.values()].map(({ totalTokens }) => totalTokens);
+    const total = spent.reduce((sum, tokens) => sum + tokens, 0);
+    expect(spent).toHaveLength(10);
+    expect(entries.get('primary:test-login')?.totalTokens).toBeGreaterThan(0);
+    expect(total).toBe(2000);
+    expect((Math.max(...spent) - Math.min(...spent)) / (total / 10)).toBeLessThanOrEqual(0.05);
+    expect(h.sent.slice(1).every((token, index) => token !== h.sent[index])).toBe(true);
+  }, 30_000);
+
+  it('skips a rested account until its stored reset time', async () => {
+    const now = Date.now();
+    const reset = now + 60_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const h = fixture(() => success(), 1, undefined, {
+        read: async () => new Map([['backup:backup-001', reset]]),
+        record: async () => undefined,
+      }, {});
+      await h.request();
+      expect(h.sent).toEqual(['primary']);
+      clock.mockReturnValue(reset);
+      await h.request();
+      expect(h.sent).toEqual(['primary', 'backup-001']);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('does not rotate on a short rate limit', async () => {
