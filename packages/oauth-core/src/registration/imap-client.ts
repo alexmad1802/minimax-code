@@ -21,7 +21,121 @@ export interface ImapResponse {
 const DEFAULT_TIMEOUT_MS = 30_000;
 /** How many messages a scan looks at; the newest ones come first. */
 const DEFAULT_CODE_SCAN_LIMIT = 25;
+/** The folder that is read when the mailbox does not name one. */
+const DEFAULT_FOLDER = 'INBOX';
+
 const LINE_END = 0x0a;
+
+/**
+ * The reading half of the protocol: the server sends lines, and a message
+ * body arrives as a literal that announces its own length.
+ *
+ * It is kept apart from the socket so the answers of a server can be replayed
+ * without one.
+ */
+export class ImapStream {
+  private buffer: Buffer = Buffer.alloc(0);
+  private version = 0;
+  private waiters: Array<() => void> = [];
+  private failures: Error[] = [];
+
+  constructor(private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS) {}
+
+  /** Adds the bytes the server sent. */
+  push(chunk: Buffer): void {
+    this.buffer = Buffer.concat([this.buffer, chunk]);
+    this.version += 1;
+    this.release();
+  }
+
+  /** Ends the stream with an error, so a pending read does not hang. */
+  fail(error: Error): void {
+    this.failures.push(error);
+    this.release();
+  }
+
+  /** The next line the server sent, without its line ending. */
+  async readLine(): Promise<string> {
+    for (;;) {
+      const index = this.buffer.indexOf(LINE_END);
+      if (index !== -1) {
+        const line = this.buffer.subarray(0, index).toString('utf8').replace(/\r$/, '');
+        this.buffer = this.buffer.subarray(index + 1);
+        return line;
+      }
+      const version = this.version;
+      await this.waitForData(version);
+    }
+  }
+
+  /** Exactly the announced number of bytes, which is how a literal arrives. */
+  async readBytes(count: number): Promise<Buffer> {
+    for (;;) {
+      if (this.buffer.length >= count) {
+        const bytes = this.buffer.subarray(0, count);
+        this.buffer = this.buffer.subarray(count);
+        return bytes;
+      }
+      const version = this.version;
+      await this.waitForData(version);
+    }
+  }
+
+  /**
+   * Everything the server said until the answer to the command, with the
+   * literals of the response kept apart from the text.
+   */
+  async readResponse(tag: string): Promise<ImapResponse> {
+    let text = '';
+    const literals: Buffer[] = [];
+    for (;;) {
+      const line = await this.readLine();
+      text += line + '\n';
+      const literal = /\{(\d+)\+?\}$/.exec(line);
+      if (literal) {
+        const bytes = await this.readBytes(Number(literal[1]));
+        literals.push(bytes);
+        text += bytes.toString('utf8') + '\n';
+        continue;
+      }
+      if (line.startsWith(tag + ' ')) {
+        // The status is the word after the tag: "a1 OK LOGIN completed".
+        // Only a status ends the response; anything else is another line that
+        // carries the same tag.
+        const status = line.slice(tag.length + 1).split(' ')[0];
+        if (status === 'OK' || status === 'NO' || status === 'BAD') {
+          return { text, literals, ok: status === 'OK' };
+        }
+      }
+    }
+  }
+
+  private release(): void {
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const waiter of waiters) waiter();
+  }
+
+  private async waitForData(version: number): Promise<void> {
+    if (this.version !== version) return;
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const onData = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        this.waiters = this.waiters.filter((waiter) => waiter !== onData);
+        reject(new Error('The IMAP server did not answer in time.'));
+      }, this.timeoutMs);
+      this.waiters.push(onData);
+    });
+  }
+}
 
 /**
  * A small IMAP client, enough to read the verification mail the account
@@ -31,23 +145,20 @@ const LINE_END = 0x0a;
  */
 export class ImapMailbox {
   private socket: Socket | TLSSocket;
-  private buffer: Buffer = Buffer.alloc(0);
-  private version = 0;
-  private waiters: Array<() => void> = [];
+  private readonly stream: ImapStream;
   private tagCounter = 0;
   private readonly fetched = new Map<number, string | undefined>();
-  private readonly timeoutMs: number;
 
   private constructor(
     private readonly options: ImapMailboxOptions,
     socket: Socket | TLSSocket,
   ) {
     this.socket = socket;
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.stream = new ImapStream(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     this.attach(socket);
   }
 
-  /** Connects, greets the server and logs in. */
+  /** Connects, greets the server, logs in and selects the folder. */
   static async open(options: ImapMailboxOptions): Promise<ImapMailbox> {
     const secure = options.secure !== false;
     const socket = secure
@@ -56,8 +167,15 @@ export class ImapMailbox {
     const mailbox = new ImapMailbox(options, socket);
     await mailbox.readGreeting();
     if (!secure) await mailbox.upgradeToTls();
-    const response = await mailbox.command('LOGIN', quote(options.username) + ' ' + quote(options.password));
-    if (!response.ok) throw new Error('The IMAP server refused the login for ' + options.username + '.');
+    const login = await mailbox.command(
+      'LOGIN',
+      quote(options.username) + ' ' + quote(options.password),
+    );
+    if (!login.ok) throw new Error('The IMAP server refused the login for ' + options.username + '.');
+    const selected = await mailbox.command('SELECT', quote(options.mailbox ?? DEFAULT_FOLDER));
+    if (!selected.ok) {
+      throw new Error('The IMAP server has no folder ' + (options.mailbox ?? DEFAULT_FOLDER) + '.');
+    }
     return mailbox;
   }
 
@@ -94,14 +212,6 @@ export class ImapMailbox {
     return undefined;
   }
 
-  private async fetchCode(id: number): Promise<string | undefined> {
-    const response = await this.command('FETCH', id + ' BODY.PEEK[]');
-    const body = response.literals[0]?.toString('utf8') ?? '';
-    const code = extractVerificationCode(body);
-    this.fetched.set(id, code);
-    return code;
-  }
-
   /** Closes the connection. */
   async close(): Promise<void> {
     try {
@@ -112,40 +222,38 @@ export class ImapMailbox {
     this.socket.destroy();
   }
 
+  private async fetchCode(id: number): Promise<string | undefined> {
+    const response = await this.command('FETCH', id + ' BODY.PEEK[]');
+    const body = response.literals[0]?.toString('utf8') ?? '';
+    const code = extractVerificationCode(body);
+    this.fetched.set(id, code);
+    return code;
+  }
+
   private attach(socket: Socket | TLSSocket): void {
-    socket.on('data', (chunk: Buffer) => {
-      this.buffer = Buffer.concat([this.buffer, chunk]);
-      this.version += 1;
-      const waiters = this.waiters;
-      this.waiters = [];
-      for (const waiter of waiters) waiter();
-    });
-    socket.on('error', () => {
-      const waiters = this.waiters;
-      this.waiters = [];
-      for (const waiter of waiters) waiter();
-    });
+    socket.on('data', (chunk: Buffer) => this.stream.push(chunk));
+    socket.on('error', (error: Error) => this.stream.fail(error));
   }
 
   private async readGreeting(): Promise<void> {
-    await this.readLine();
+    await this.stream.readLine();
   }
 
   private async upgradeToTls(): Promise<void> {
     const plain = this.socket;
+    // The upgrade is asked for before the plain socket stops delivering data,
+    // or the answer to the command would never be read.
+    const response = await this.command('STARTTLS', '');
+    if (!response.ok) throw new Error('The IMAP server refused the STARTTLS upgrade.');
     plain.removeAllListeners('data');
     plain.removeAllListeners('error');
     plain.removeAllListeners('close');
-    const response = await this.command('STARTTLS', '');
-    if (!response.ok) throw new Error('The IMAP server refused the STARTTLS upgrade.');
     const secure = connectTls({ socket: plain, servername: this.options.host });
     await new Promise<void>((resolve, reject) => {
       secure.once('secureConnect', () => resolve());
       secure.once('error', reject);
     });
     this.socket = secure;
-    this.buffer = Buffer.alloc(0);
-    this.version = 0;
     this.attach(secure);
   }
 
@@ -153,71 +261,7 @@ export class ImapMailbox {
     this.tagCounter += 1;
     const tag = 'a' + this.tagCounter;
     this.socket.write(tag + ' ' + text + (argument ? ' ' + argument : '') + '\r\n');
-    return this.readResponse(tag);
-  }
-
-  private async readResponse(tag: string): Promise<ImapResponse> {
-    let text = '';
-    const literals: Buffer[] = [];
-    for (;;) {
-      const line = await this.readLine();
-      text += line + '\n';
-      const literal = /\{(\d+)\+?\}$/.exec(line);
-      if (literal) {
-        const bytes = await this.readBytes(Number(literal[1]));
-        literals.push(bytes);
-        text += bytes.toString('utf8') + '\n';
-        continue;
-      }
-      if (line.startsWith(tag + ' ')) {
-        return { text, literals, ok: line.endsWith(' OK') };
-      }
-    }
-  }
-
-  private async readLine(): Promise<string> {
-    for (;;) {
-      const index = this.buffer.indexOf(LINE_END);
-      if (index !== -1) {
-        const line = this.buffer.subarray(0, index).toString('utf8').replace(/\r$/, '');
-        this.buffer = this.buffer.subarray(index + 1);
-        return line;
-      }
-      const version = this.version;
-      await this.waitForData(version);
-    }
-  }
-
-  private async readBytes(count: number): Promise<Buffer> {
-    for (;;) {
-      if (this.buffer.length >= count) {
-        const bytes = this.buffer.subarray(0, count);
-        this.buffer = this.buffer.subarray(count);
-        return bytes;
-      }
-      const version = this.version;
-      await this.waitForData(version);
-    }
-  }
-
-  private async waitForData(version: number): Promise<void> {
-    if (this.version !== version) return;
-    await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const onData = (): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve();
-      };
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        this.waiters = this.waiters.filter((waiter) => waiter !== onData);
-        reject(new Error('The IMAP server did not answer in time.'));
-      }, this.timeoutMs);
-      this.waiters.push(onData);
-    });
+    return this.stream.readResponse(tag);
   }
 }
 
@@ -242,12 +286,11 @@ export function extractVerificationCode(body: string): string | undefined {
 /** A base64 body hides the code, so it is tried as a second candidate. */
 function bodyCandidates(body: string): string[] {
   const decoded = decodeBase64Body(body);
-  return decoded === body ? [body] : [body, decoded];
+  return decoded === body ? [body, decoded] : [body, decoded];
 }
 
 function toPlainText(body: string): string {
-  const decoded = decodeBase64Body(decodeQuotedPrintable(body));
-  return decoded
+  return decodeQuotedPrintable(body)
     .replace(/<[^>]*>/gu, ' ')
     .replace(/&nbsp;/giu, ' ')
     .replace(/&#(\d+);/gu, (_match, code: string) => String.fromCodePoint(Number(code)))
@@ -277,7 +320,7 @@ function decodeBase64Body(value: string): string {
   return decoded;
 }
 
-function parseSearchIds(text: string): number[] {
+export function parseSearchIds(text: string): number[] {
   const match = /\*\s+SEARCH(?:\s+([0-9 ]+))?/iu.exec(text);
   if (!match?.[1]) return [];
   return match[1]
