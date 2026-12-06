@@ -97,7 +97,26 @@ pnpm exec vitest run --config vitest.oss.config.mjs \
   -t 'rotates through hundreds of backups'
 ```
 
-## 4. Add, remove, or reauthorize one backup
+## 4. Register accounts from mailboxes
+
+The CLI can create MiniMax accounts itself and add them to the pool, without a browser. Give it a file with the mailboxes; it asks MiniMax for a verification code, reads the code over IMAP, verifies the address, and stores the account as a backup named after the address.
+
+```json
+[
+  { "email": "first@example.com", "password": "the mailbox password" },
+  { "email": "second@example.com", "password": "the mailbox password" }
+]
+```
+
+```bash
+node dist/cli.js register --mailboxes mailboxes.json --region global
+```
+
+The IMAP host defaults to `imap.` plus the address domain and the port to `993`; set `host`, `port`, `username`, `password`, `secure`, and `mailbox` on a mailbox when the provider differs. `--password` sets the same password on each new account, and `--limit` stops after a number of mailboxes. A mailbox that fails is reported and the run continues.
+
+Keep the mailbox file out of the repository: it holds passwords.
+
+## 5. Add, remove, or reauthorize one backup
 
 ```bash
 node dist/cli.js login --region global --account backup-501 --no-browser
