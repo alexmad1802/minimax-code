@@ -199,7 +199,45 @@ describe('Minimax Code register command', () => {
         mailboxesFile,
         JSON.stringify({ mailboxes: [{ email: 'one@example.com', password: 'secret' }] }),
       );
-      const register = vi.fn(async (request: { mailbox: { email: string; host: string } }) => ({
+      const register = vi.fn(async (request: { mailbox: { email: string; host?: string } }) => ({
+        email: request.mailbox.email,
+        label: 'one',
+        grant: GRANT,
+        passwordSet: false,
+      }));
+
+      await runTuiRegister({
+        mailboxesFile,
+        region: 'en',
+        limit: 1,
+        prepareDataDir: async () => dataDir,
+        register,
+        createBackupSession: () => ({
+          login: async () => ({ status: 'authenticated' as const, generation: 1 }),
+        }),
+        writeError: () => undefined,
+      });
+
+      expect(register).toHaveBeenCalledTimes(1);
+      // A mailbox that names no host has no IMAP login, so it is read through
+      // the panel of its provider.
+      expect(register.mock.calls[0]?.[0].mailbox.host).toBeUndefined();
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('defaults the IMAP host of a mailbox that is read over IMAP', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'mcode-register-'));
+    try {
+      const mailboxesFile = join(dataDir, 'mailboxes.json');
+      await writeFile(
+        mailboxesFile,
+        JSON.stringify({
+          mailboxes: [{ email: 'one@example.com', password: 'secret', source: 'imap' }],
+        }),
+      );
+      const register = vi.fn(async (request: { mailbox: { email: string; host?: string } }) => ({
         email: request.mailbox.email,
         label: 'one',
         grant: GRANT,

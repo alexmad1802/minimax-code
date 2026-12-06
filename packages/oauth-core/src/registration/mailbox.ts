@@ -47,7 +47,7 @@ export function parseMailboxFile(text: string): MailboxDefinition[] {
   return entries.map((entry, index) => toMailbox(entry, index));
 }
 
-/** The IMAP host a mailbox is read from when the file does not name one. */
+/** The IMAP host a mailbox is read from when the file asks for IMAP and names none. */
 export function defaultImapHost(email: string): string {
   const domain = email.split('@')[1];
   return domain ? 'imap.' + domain : 'imap.invalid';
@@ -88,7 +88,12 @@ function toMailbox(entry: unknown, index: number): MailboxDefinition {
   const source = readString(imap.source) ?? readString(entry.source);
   const explicitHost = readString(imap.host) ?? readString(entry.host);
   const origin = readString(imap.origin) ?? readString(entry.origin);
-  const host = source === 'webmail' ? explicitHost : explicitHost ?? defaultImapHost(email);
+  // A mailbox that names no host is read through the panel of its provider, so the
+  // IMAP host is only defaulted when the mailbox is read over IMAP.
+  const host =
+    source === 'webmail'
+      ? explicitHost
+      : explicitHost ?? (source === 'imap' ? defaultImapHost(email) : undefined);
   return {
     email,
     ...(host ? { host } : {}),
