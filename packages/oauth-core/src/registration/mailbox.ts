@@ -1,7 +1,12 @@
 /** A mailbox the account service can send a verification code to. */
 export interface MailboxDefinition {
   readonly email: string;
-  readonly host: string;
+  /** The IMAP host. Without one the mailbox is read through the web panel. */
+  readonly host?: string;
+  /** Where the mailbox is read. Without it a host means IMAP, and no host means the web panel. */
+  readonly source?: 'imap' | 'webmail';
+  /** The panel that holds the mailbox, when it is not read over IMAP. */
+  readonly origin?: string;
   readonly port: number;
   readonly username: string;
   readonly password: string;
@@ -80,9 +85,15 @@ function toMailbox(entry: unknown, index: number): MailboxDefinition {
   const ca = readString(imap.ca) ?? readString(entry.ca);
   const rejectUnauthorized =
     readBoolean(imap.rejectUnauthorized) ?? readBoolean(entry.rejectUnauthorized);
+  const source = readString(imap.source) ?? readString(entry.source);
+  const explicitHost = readString(imap.host) ?? readString(entry.host);
+  const origin = readString(imap.origin) ?? readString(entry.origin);
+  const host = source === 'webmail' ? explicitHost : explicitHost ?? defaultImapHost(email);
   return {
     email,
-    host: readString(imap.host) ?? readString(entry.host) ?? defaultImapHost(email),
+    ...(host ? { host } : {}),
+    ...(source === 'imap' || source === 'webmail' ? { source } : {}),
+    ...(origin ? { origin } : {}),
     port,
     username: readString(imap.username) ?? readString(entry.username) ?? email,
     password,
