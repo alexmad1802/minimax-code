@@ -5,7 +5,12 @@ import {
   type AccountSession,
 } from './account-client.js';
 import { ImapMailbox } from './imap-client.js';
-import { mailboxLabelFromEmail, type MailboxDefinition } from './mailbox.js';
+import {
+  defaultImapHost,
+  mailboxLabelFromEmail,
+  type MailboxDefinition,
+} from './mailbox.js';
+import { WebmailMailbox } from './webmail-client.js';
 
 /**
  * The part of a mailbox the registration reads: the verification codes it
@@ -184,8 +189,17 @@ async function mintToken(
 }
 
 async function defaultOpenMailbox(mailbox: MailboxDefinition): Promise<VerificationMailbox> {
+  // A mailbox without an IMAP host is read through the panel of the provider.
+  const useWebmail = mailbox.source === 'webmail' || (!mailbox.source && !mailbox.host);
+  if (useWebmail) {
+    return WebmailMailbox.open({
+      email: mailbox.email,
+      password: mailbox.password,
+      ...(mailbox.origin ? { origin: mailbox.origin } : {}),
+    });
+  }
   return ImapMailbox.open({
-    host: mailbox.host,
+    host: mailbox.host ?? defaultImapHost(mailbox.email),
     port: mailbox.port,
     username: mailbox.username,
     password: mailbox.password,
