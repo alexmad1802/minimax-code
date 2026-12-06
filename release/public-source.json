@@ -3232,6 +3232,7 @@
     "packages/oauth-core/test/unit/registration-account-client.test.ts",
     "packages/oauth-core/test/unit/registration-imap-code.test.ts",
     "packages/oauth-core/test/unit/registration-imap-protocol.test.ts",
+    "packages/oauth-core/test/unit/registration-mailbox.test.ts",
     "packages/oauth-core/test/unit/registration-registrar.test.ts",
     "packages/oauth-core/test/unit/registration-signing.test.ts",
     "packages/oauth-core/test/unit/registration-webmail.test.ts",
