@@ -63,14 +63,14 @@ export class WebmailMailbox {
       body,
       headers: {
         'content-type': 'application/x-www-form-urlencoded',
-        referer: mailbox.origin + '/webmail/login/',
+        referer: `${mailbox.origin}/webmail/login/`,
       },
     });
     if (!mailbox.cookies.has('webmail_sid')) {
-      throw new Error('The webmail panel refused the login for ' + options.email + '.');
+      throw new Error(`The webmail panel refused the login for ${options.email}.`);
     }
     if (response.status >= 400) {
-      throw new Error('The webmail panel answered ' + response.status + '.');
+      throw new Error(`The webmail panel answered ${response.status}.`);
     }
     return mailbox;
   }
@@ -102,10 +102,7 @@ export class WebmailMailbox {
 
   /** The inbox, newest first. */
   async listMessages(): Promise<WebmailMessage[]> {
-    const response = await this.request(
-      'GET',
-      '/webmail/api/emails?folder=inbox&t=' + Date.now(),
-    );
+    const response = await this.request('GET', `/webmail/api/emails?folder=inbox&t=${Date.now()}`);
     const payload = asRecord(parseJson(response.text));
     const emails = payload?.emails;
     if (!Array.isArray(emails)) return [];
@@ -127,10 +124,10 @@ export class WebmailMailbox {
 
   /** One message, with its body. */
   async readMessage(id: string): Promise<WebmailMessage> {
-    const response = await this.request('GET', '/webmail/api/emails/' + encodeURIComponent(id) + '/');
+    const response = await this.request('GET', `/webmail/api/emails/${encodeURIComponent(id)}/`);
     const payload = asRecord(parseJson(response.text));
     const body = payload
-      ? readFirstString(payload, [
+      ? (readFirstString(payload, [
           'body',
           'html',
           'html_body',
@@ -138,7 +135,7 @@ export class WebmailMailbox {
           'body_text',
           'content',
           'message',
-        ]) ?? response.text
+        ]) ?? response.text)
       : response.text;
     return {
       id,
@@ -186,7 +183,7 @@ export class WebmailMailbox {
       let body = options.body;
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
         const cookie = [...this.cookies.entries()]
-          .map(([name, value]) => name + '=' + value)
+          .map(([name, value]) => `${name}=${value}`)
           .join('; ');
         const response = await this.fetchImpl(url, {
           method: currentMethod,
@@ -240,10 +237,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function readFirstString(
-  record: Record<string, unknown>,
-  keys: string[],
-): string | undefined {
+function readFirstString(record: Record<string, unknown>, keys: string[]): string | undefined {
   for (const key of keys) {
     const value = record[key];
     if (typeof value === 'string' && value.trim()) return value;
@@ -252,6 +246,6 @@ function readFirstString(
 }
 
 function readString(text: string, name: string): string | undefined {
-  const match = new RegExp('name="' + name + '" value="([^"]*)"').exec(text);
+  const match = new RegExp(`name="${name}" value="([^"]*)"`).exec(text);
   return match?.[1];
 }

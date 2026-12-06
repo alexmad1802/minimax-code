@@ -50,7 +50,7 @@ export function parseMailboxFile(text: string): MailboxDefinition[] {
 /** The IMAP host a mailbox is read from when the file asks for IMAP and names none. */
 export function defaultImapHost(email: string): string {
   const domain = email.split('@')[1];
-  return domain ? 'imap.' + domain : 'imap.invalid';
+  return domain ? `imap.${domain}` : 'imap.invalid';
 }
 
 /**
@@ -69,17 +69,17 @@ export function mailboxLabelFromEmail(email: string): string {
 
 function toMailbox(entry: unknown, index: number): MailboxDefinition {
   if (!isRecord(entry)) {
-    throw new Error('Mailbox ' + (index + 1) + ' is not an object.');
+    throw new Error(`Mailbox ${index + 1} is not an object.`);
   }
   const position = index + 1;
   const imap = isRecord(entry.imap) ? entry.imap : {};
   const email = readString(entry.email) ?? readString(entry.address);
   if (!email || !email.includes('@')) {
-    throw new Error('Mailbox ' + position + ' has no address.');
+    throw new Error(`Mailbox ${position} has no address.`);
   }
   const password = readString(imap.password) ?? readString(entry.password);
   if (!password) {
-    throw new Error('Mailbox ' + position + ' has no password.');
+    throw new Error(`Mailbox ${position} has no password.`);
   }
   const port = readNumber(imap.port) ?? readNumber(entry.port) ?? DEFAULT_IMAP_PORT;
   const ca = readString(imap.ca) ?? readString(entry.ca);
@@ -93,7 +93,7 @@ function toMailbox(entry: unknown, index: number): MailboxDefinition {
   const host =
     source === 'webmail'
       ? explicitHost
-      : explicitHost ?? (source === 'imap' ? defaultImapHost(email) : undefined);
+      : (explicitHost ?? (source === 'imap' ? defaultImapHost(email) : undefined));
   return {
     email,
     ...(host ? { host } : {}),
@@ -103,8 +103,7 @@ function toMailbox(entry: unknown, index: number): MailboxDefinition {
     username: readString(imap.username) ?? readString(entry.username) ?? email,
     password,
     secure: readBoolean(imap.secure) ?? readBoolean(entry.secure) ?? port === DEFAULT_IMAP_PORT,
-    mailbox:
-      readString(imap.mailbox) ?? readString(entry.mailbox) ?? DEFAULT_MAILBOX_FOLDER,
+    mailbox: readString(imap.mailbox) ?? readString(entry.mailbox) ?? DEFAULT_MAILBOX_FOLDER,
     ...(ca ? { ca } : {}),
     ...(rejectUnauthorized === undefined ? {} : { rejectUnauthorized }),
   };

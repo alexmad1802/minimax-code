@@ -16,7 +16,6 @@ const GRANT = {
   expiresInSec: 3600,
 };
 
-
 describe('Minimax Code register command wiring', () => {
   it('passes the mailbox file and the options to the runner', async () => {
     const runRegister = vi.fn(async () => undefined);
@@ -89,7 +88,10 @@ describe('Minimax Code register command', () => {
         grant: GRANT,
         passwordSet: false,
       }));
-      const login = vi.fn(async () => ({ status: 'authenticated' as const, generation: 1 }));
+      const login = vi.fn(async () => ({
+        status: 'authenticated' as const,
+        generation: 1,
+      }));
       const createBackupSession = vi.fn(() => ({ login }));
 
       const message = await runTuiRegister({
@@ -130,7 +132,10 @@ describe('Minimax Code register command', () => {
         passwordSet: false,
       }));
       const createBackupSession = vi.fn(() => ({
-        login: async () => ({ status: 'authenticated' as const, generation: 1 }),
+        login: async () => ({
+          status: 'authenticated' as const,
+          generation: 1,
+        }),
       }));
 
       await runTuiRegister({
@@ -171,7 +176,10 @@ describe('Minimax Code register command', () => {
         };
       });
       const createBackupSession = vi.fn(() => ({
-        login: async () => ({ status: 'authenticated' as const, generation: 1 }),
+        login: async () => ({
+          status: 'authenticated' as const,
+          generation: 1,
+        }),
       }));
 
       const message = await runTuiRegister({
@@ -197,7 +205,9 @@ describe('Minimax Code register command', () => {
       const mailboxesFile = join(dataDir, 'mailboxes.json');
       await writeFile(
         mailboxesFile,
-        JSON.stringify({ mailboxes: [{ email: 'one@example.com', password: 'secret' }] }),
+        JSON.stringify({
+          mailboxes: [{ email: 'one@example.com', password: 'secret' }],
+        }),
       );
       const register = vi.fn(async (request: { mailbox: { email: string; host?: string } }) => ({
         email: request.mailbox.email,
@@ -213,7 +223,10 @@ describe('Minimax Code register command', () => {
         prepareDataDir: async () => dataDir,
         register,
         createBackupSession: () => ({
-          login: async () => ({ status: 'authenticated' as const, generation: 1 }),
+          login: async () => ({
+            status: 'authenticated' as const,
+            generation: 1,
+          }),
         }),
         writeError: () => undefined,
       });
@@ -251,7 +264,10 @@ describe('Minimax Code register command', () => {
         prepareDataDir: async () => dataDir,
         register,
         createBackupSession: () => ({
-          login: async () => ({ status: 'authenticated' as const, generation: 1 }),
+          login: async () => ({
+            status: 'authenticated' as const,
+            generation: 1,
+          }),
         }),
         writeError: () => undefined,
       });
