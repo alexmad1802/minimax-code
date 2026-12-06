@@ -8,6 +8,10 @@ export interface MailboxDefinition {
   /** True connects with implicit TLS; false upgrades a plain connection with STARTTLS. */
   readonly secure: boolean;
   readonly mailbox: string;
+  /** A private certificate authority, when the provider uses one. */
+  readonly ca?: string;
+  /** False accepts a certificate that is not trusted; true is the default. */
+  readonly rejectUnauthorized?: boolean;
 }
 
 export const DEFAULT_IMAP_PORT = 993;
@@ -73,6 +77,9 @@ function toMailbox(entry: unknown, index: number): MailboxDefinition {
     throw new Error('Mailbox ' + position + ' has no password.');
   }
   const port = readNumber(imap.port) ?? readNumber(entry.port) ?? DEFAULT_IMAP_PORT;
+  const ca = readString(imap.ca) ?? readString(entry.ca);
+  const rejectUnauthorized =
+    readBoolean(imap.rejectUnauthorized) ?? readBoolean(entry.rejectUnauthorized);
   return {
     email,
     host: readString(imap.host) ?? readString(entry.host) ?? defaultImapHost(email),
@@ -82,6 +89,8 @@ function toMailbox(entry: unknown, index: number): MailboxDefinition {
     secure: readBoolean(imap.secure) ?? readBoolean(entry.secure) ?? port === DEFAULT_IMAP_PORT,
     mailbox:
       readString(imap.mailbox) ?? readString(entry.mailbox) ?? DEFAULT_MAILBOX_FOLDER,
+    ...(ca ? { ca } : {}),
+    ...(rejectUnauthorized === undefined ? {} : { rejectUnauthorized }),
   };
 }
 

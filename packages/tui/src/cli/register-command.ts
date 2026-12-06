@@ -51,6 +51,7 @@ export async function runTuiRegister(options: RunTuiRegisterOptions): Promise<st
   const oauthClient = new HttpOAuthClient(
     resolveMCodeOAuthEndpointConfig(process.env, { buildEnv: profile.buildEnv, region }),
   );
+  const origin = process.env.MCODE_ACCOUNT_ORIGIN?.trim();
   const taken = new Set(await listMcodeOAuthAccountNames(profile));
   const register = options.register ?? registerAccount;
   const failures: string[] = [];
@@ -62,6 +63,7 @@ export async function runTuiRegister(options: RunTuiRegisterOptions): Promise<st
         mailbox,
         region,
         ...(options.password ? { password: options.password } : {}),
+        ...(origin ? { origin } : {}),
         oauthClient,
         onStep: (step) => writeError(`  ${step}\n`),
       });

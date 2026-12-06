@@ -31,6 +31,8 @@ export interface RegisterAccountOptions {
   readonly codeAttemptMs?: number;
   readonly pollIntervalMs?: number;
   readonly fetchImpl?: typeof fetch;
+  /** Replaces the account service of the region, for a test or a mirror. */
+  readonly origin?: string;
   readonly sleep?: (durationMs: number) => Promise<void>;
   readonly now?: () => number;
   readonly accountClient?: MiniMaxAccountClient;
@@ -69,6 +71,7 @@ export async function registerAccount(
     options.accountClient ??
     new MiniMaxAccountClient({
       region: options.region,
+      ...(options.origin ? { origin: options.origin } : {}),
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       ...(options.now ? { now: options.now } : {}),
     });
@@ -188,5 +191,9 @@ async function defaultOpenMailbox(mailbox: MailboxDefinition): Promise<Verificat
     password: mailbox.password,
     secure: mailbox.secure,
     mailbox: mailbox.mailbox,
+    ...(mailbox.ca ? { ca: mailbox.ca } : {}),
+    ...(mailbox.rejectUnauthorized === undefined
+      ? {}
+      : { rejectUnauthorized: mailbox.rejectUnauthorized }),
   });
 }

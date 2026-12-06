@@ -10,6 +10,10 @@ export interface ImapMailboxOptions {
   readonly secure?: boolean;
   readonly mailbox?: string;
   readonly timeoutMs?: number;
+  /** A private certificate authority, when the provider uses one. */
+  readonly ca?: string;
+  /** False accepts a certificate that is not trusted; true is the default. */
+  readonly rejectUnauthorized?: boolean;
 }
 
 export interface ImapResponse {
@@ -248,7 +252,12 @@ export class ImapMailbox {
     plain.removeAllListeners('data');
     plain.removeAllListeners('error');
     plain.removeAllListeners('close');
-    const secure = connectTls({ socket: plain, servername: this.options.host });
+    const secure = connectTls({
+      socket: plain,
+      servername: this.options.host,
+      ...(this.options.ca ? { ca: this.options.ca } : {}),
+      rejectUnauthorized: this.options.rejectUnauthorized !== false,
+    });
     await new Promise<void>((resolve, reject) => {
       secure.once('secureConnect', () => resolve());
       secure.once('error', reject);
@@ -354,7 +363,13 @@ function quote(value: string): string {
 }
 
 async function connectImplicitTls(options: ImapMailboxOptions): Promise<TLSSocket> {
-  const socket = connectTls({ host: options.host, port: options.port, servername: options.host });
+  const socket = connectTls({
+    host: options.host,
+    port: options.port,
+    servername: options.host,
+    ...(options.ca ? { ca: options.ca } : {}),
+    rejectUnauthorized: options.rejectUnauthorized !== false,
+  });
   await new Promise<void>((resolve, reject) => {
     socket.once('secureConnect', () => resolve());
     socket.once('error', reject);

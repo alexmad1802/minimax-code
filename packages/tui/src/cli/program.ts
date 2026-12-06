@@ -220,7 +220,20 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
     .option('--password <password>', 'password to set on every registered account')
     .option('--limit <count>', 'register at most this many mailboxes', parsePositiveSafeInteger)
     .allowExcessArguments(false)
-    .action((commandOptions: McodeRegisterCliRequest) => options.runRegister?.(commandOptions));
+    .action(
+      (commandOptions: {
+        mailboxes: string;
+        region?: MavisRegion;
+        password?: string;
+        limit?: number;
+      }) =>
+        options.runRegister?.({
+          mailboxesFile: commandOptions.mailboxes,
+          ...(commandOptions.region ? { region: commandOptions.region } : {}),
+          ...(commandOptions.password ? { password: commandOptions.password } : {}),
+          ...(commandOptions.limit === undefined ? {} : { limit: commandOptions.limit }),
+        }),
+    );
 
   program
     .command('update')

@@ -44,6 +44,8 @@ export interface AccountSession {
 
 export interface MiniMaxAccountClientOptions {
   readonly region: AccountRegion;
+  /** Replaces the account service of the region, for a test or a mirror. */
+  readonly origin?: string;
   readonly fetchImpl?: typeof fetch;
   readonly now?: () => number;
   readonly userAgent?: string;
@@ -88,7 +90,7 @@ export class MiniMaxAccountClient {
   }
 
   get origin(): string {
-    return ACCOUNT_ORIGINS[this.options.region];
+    return this.options.origin ?? ACCOUNT_ORIGINS[this.options.region];
   }
 
   /** A fresh browser fingerprint; the device id has to be eight digits. */

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { createTuiProgram } from '../../src/cli/program.js';
 import { runTuiRegister } from '../../src/cli/register-command.js';
 
 const GRANT = {
@@ -14,6 +15,61 @@ const GRANT = {
   audience: 'agent-backend' as const,
   expiresInSec: 3600,
 };
+
+
+describe('Minimax Code register command wiring', () => {
+  it('passes the mailbox file and the options to the runner', async () => {
+    const runRegister = vi.fn(async () => undefined);
+    const program = createTuiProgram({
+      version: '0.8.0',
+      launchTui: vi.fn(async () => undefined),
+      runExec: vi.fn(async () => undefined),
+      runLogin: vi.fn(async () => undefined),
+      runLogout: vi.fn(async () => undefined),
+      runUpdate: vi.fn(async () => undefined),
+      runRegister,
+    });
+
+    await program.parseAsync([
+      'node',
+      'mcode',
+      'register',
+      '--mailboxes',
+      'mailboxes.json',
+      '--region',
+      'global',
+      '--limit',
+      '2',
+      '--password',
+      'secret',
+    ]);
+
+    expect(runRegister).toHaveBeenCalledWith({
+      mailboxesFile: 'mailboxes.json',
+      region: 'en',
+      limit: 2,
+      password: 'secret',
+    });
+  });
+
+  it('requires the mailbox file', async () => {
+    const runRegister = vi.fn(async () => undefined);
+    const program = createTuiProgram({
+      version: '0.8.0',
+      launchTui: vi.fn(async () => undefined),
+      runExec: vi.fn(async () => undefined),
+      runLogin: vi.fn(async () => undefined),
+      runLogout: vi.fn(async () => undefined),
+      runUpdate: vi.fn(async () => undefined),
+      runRegister,
+    });
+
+    await expect(
+      program.parseAsync(['node', 'mcode', 'register'], { from: 'user' }),
+    ).rejects.toThrow();
+    expect(runRegister).not.toHaveBeenCalled();
+  });
+});
 
 describe('Minimax Code register command', () => {
   it('registers every mailbox and adds it to the OAuth pool', async () => {
