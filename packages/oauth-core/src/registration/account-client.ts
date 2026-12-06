@@ -295,10 +295,15 @@ export function rsaEncrypt(value: string): string {
   ).toString('base64');
 }
 
+/**
+ * The status the account service reports. It puts the code in a statusInfo
+ * object and may also carry it at the top level.
+ */
 function envelopeCode(payload: unknown): number | undefined {
   if (!isRecord(payload)) return undefined;
-  const code = payload.code;
-  return typeof code === 'number' ? code : undefined;
+  const info = payload.statusInfo;
+  if (isRecord(info) && typeof info.code === 'number') return info.code;
+  return typeof payload.code === 'number' ? payload.code : undefined;
 }
 
 function pickAuthorizableGroup(payload: unknown): string | undefined {
