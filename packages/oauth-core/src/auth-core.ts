@@ -150,6 +150,11 @@ export interface MCodeOAuthCoreOptions {
 
 export interface LoginOptions {
   onDeviceAuthorization?: (authorization: DeviceAuthorizationPrompt) => void;
+  /**
+   * A token that was obtained elsewhere, for example an account that was
+   * registered automatically. It is stored exactly like an interactive login.
+   */
+  token?: OAuthTokenGrant;
 }
 
 export interface DeviceAuthorizationPrompt {
@@ -655,6 +660,7 @@ export class MCodeOAuthCore {
       }
 
       try {
+        if (options.token) return await this.commitLogin(leaseId, options.token, signal);
         const authorization = await this.options.oauthClient.startDeviceAuthorization({ signal });
         await this.publishAuthorizationProgress(leaseId, authorization);
         options.onDeviceAuthorization?.(toAuthorizationPrompt(authorization));
