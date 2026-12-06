@@ -33,7 +33,7 @@ function recorder(handler: (url: string, init: RequestInit) => Response): {
 
 describe('MiniMax account service client', () => {
   it('signs the request and keeps the query order of the protocol', async () => {
-    const { fetchImpl, calls } = recorder(() => jsonResponse({ code: 0 }));
+    const { fetchImpl, calls } = recorder(() => jsonResponse({ statusInfo: { code: 0 } }));
     const client = new MiniMaxAccountClient({ region: 'en', now: () => 1750000000123, fetchImpl });
     const session = client.createSession();
 
@@ -74,8 +74,16 @@ describe('MiniMax account service client', () => {
     expect(session.cookies.get('_sid')).toBe('session-value');
   });
 
+  it('reads the status the account service puts in statusInfo', async () => {
+    const { fetchImpl } = recorder(() => jsonResponse({ statusInfo: { code: 0, message: 'Success' } }));
+    const client = new MiniMaxAccountClient({ region: 'en', fetchImpl });
+    const session = client.createSession();
+
+    await expect(client.requestVerificationCode(session, 'user@example.com')).resolves.toBe('sent');
+  });
+
   it('reports a throttled send without failing', async () => {
-    const { fetchImpl } = recorder(() => jsonResponse({ code: 32 }));
+    const { fetchImpl } = recorder(() => jsonResponse({ statusInfo: { code: 32 } }));
     const client = new MiniMaxAccountClient({ region: 'en', fetchImpl });
     const session = client.createSession();
 
@@ -85,7 +93,7 @@ describe('MiniMax account service client', () => {
   });
 
   it('raises a captcha error when the service asks for one', async () => {
-    const { fetchImpl } = recorder(() => jsonResponse({ code: 1200063 }));
+    const { fetchImpl } = recorder(() => jsonResponse({ statusInfo: { code: 1200063 } }));
     const client = new MiniMaxAccountClient({ region: 'en', fetchImpl });
     const session = client.createSession();
 
@@ -95,7 +103,7 @@ describe('MiniMax account service client', () => {
   });
 
   it('raises the service error when the registration is refused', async () => {
-    const { fetchImpl } = recorder(() => jsonResponse({ code: 1200001, message: 'code incorrect' }));
+    const { fetchImpl } = recorder(() => jsonResponse({ statusInfo: { code: 1200001, message: 'code incorrect' } }));
     const client = new MiniMaxAccountClient({ region: 'en', fetchImpl });
     const session = client.createSession();
 
