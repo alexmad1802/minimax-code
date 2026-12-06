@@ -115,39 +115,6 @@ The file contains local names such as `backup-001` and `backup-002`. The command
 
 Use the same profile and region for the primary account and its backups. The primary account is tried first, then backups in alphabetical order. If MiniMax rejects a model request for exhausted credits or quota before it starts producing output, the CLI tries the next available account. The profile saves quota reset times so subsequent processes can skip exhausted accounts. The primary login supplies the identity for account settings and other MiniMax services. Signing out of the primary account ends model access until you sign in again. Use `mcode logout --account <name>` to remove a backup's authorization.
 
-### Register MiniMax accounts from your own mailboxes
-
-`mcode register` creates MiniMax accounts and adds them to the OAuth backup pool without a browser. It asks MiniMax to send a verification code to each address, reads the code over IMAP, verifies the address, and authorizes the account into the pool.
-
-```bash
-mcode register --mailboxes mailboxes.json --region global
-```
-
-`mailboxes.json` holds a list of mailboxes:
-
-```json
-[
-  {
-    "email": "first@example.com",
-    "password": "the mailbox password",
-    "host": "imap.example.com",
-    "port": 993
-  },
-  {
-    "email": "second@example.com",
-    "password": "the mailbox password"
-  }
-]
-```
-
-Every mailbox needs an address and a password. A mailbox that names no host is read through the panel of its provider. Set `"source": "imap"` to read it over IMAP: the host then defaults to `imap.` plus the address domain, the port to `993`, and the user name to the address. Set `host`, `port`, `username`, `password`, `secure`, and `mailbox` on a mailbox, or under its `imap` object, to override those defaults. `secure` is true for an implicit TLS connection (port 993) and false for a connection that is upgraded with STARTTLS (port 143). A provider with a private certificate authority is reached with `ca` (the certificate in PEM form) and, when a certificate cannot be verified at all, `rejectUnauthorized: false`.
-
-A mailbox that has no IMAP login is read through the panel of its provider instead. Leave `host` out, or set `"source": "webmail"`, and the panel is opened with the address and the password; `origin` names the panel when it is not the default one.
-
-Every registered account is stored as a backup account named after the address, so `mcode accounts` lists it and the failover logic can use it. `--password` sets the same password on each new account, and `--limit` stops after a number of mailboxes. A mailbox that fails is reported and the run continues with the next one.
-
-Keep the mailbox file out of the repository: it holds passwords.
-
 ## macOS terminal shortcuts: Ghostty Option+M
 
 In the composer, `Alt+M` (`Option+M` on macOS) cycles permission modes through Ask, Auto, and Full access. Its binding ID is `composer.cycle-permission`. `Shift+Tab` toggles **Plan mode**, a separate setting. You can also use `/permission` to choose a permission mode and `/permission status` to inspect it without an Option shortcut.

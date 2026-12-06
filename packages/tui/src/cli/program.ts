@@ -13,7 +13,6 @@ import {
   type TuiInteractiveLaunchRequest,
 } from './contract.js';
 import type { McodeProviderCliRequest } from './provider-command.js';
-import type { McodeRegisterCliRequest } from './register-command.js';
 import type { McodeMcpCliRequest, McodeMcpPluginSelector } from './mcp-command.js';
 import {
   isModelProviderApiFormat,
@@ -55,7 +54,6 @@ export interface CreateTuiProgramOptions {
   runLoginBatch?: (accountsFile: string, region?: MavisRegion, openBrowser?: boolean) => Promise<void>;
   runLogout: (region?: MavisRegion, account?: string) => Promise<void>;
   runAccounts?: (region?: MavisRegion) => Promise<void>;
-  runRegister?: (request: McodeRegisterCliRequest) => Promise<void>;
   runUpdate: () => Promise<void>;
   runProvider?: (request: McodeProviderCliRequest, lane?: string) => Promise<void>;
   runPlugin?: (request: McodePluginCliRequest, lane?: string) => Promise<void>;
@@ -211,29 +209,6 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
     .option('--region <region>', 'account region: cn or global', parseLoginRegion)
     .allowExcessArguments(false)
     .action((commandOptions: { region?: MavisRegion }) => options.runAccounts?.(commandOptions.region));
-
-  program
-    .command('register')
-    .description('Register MiniMax accounts from a mailbox file and add them to the OAuth pool')
-    .requiredOption('--mailboxes <path>', 'file with the mailboxes to register')
-    .option('--region <region>', 'account region: cn or global', parseLoginRegion)
-    .option('--password <password>', 'password to set on every registered account')
-    .option('--limit <count>', 'register at most this many mailboxes', parsePositiveSafeInteger)
-    .allowExcessArguments(false)
-    .action(
-      (commandOptions: {
-        mailboxes: string;
-        region?: MavisRegion;
-        password?: string;
-        limit?: number;
-      }) =>
-        options.runRegister?.({
-          mailboxesFile: commandOptions.mailboxes,
-          ...(commandOptions.region ? { region: commandOptions.region } : {}),
-          ...(commandOptions.password ? { password: commandOptions.password } : {}),
-          ...(commandOptions.limit === undefined ? {} : { limit: commandOptions.limit }),
-        }),
-    );
 
   program
     .command('update')

@@ -192,11 +192,6 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
         processRef.stdout.write(`${await runTuiAccounts({ region })}\n`);
         completedCommandExitMode = 'natural';
       },
-      runRegister: async (request) => {
-        const { runTuiRegister } = await import('./register-command.js');
-        processRef.stdout.write(`${await runTuiRegister(request)}\n`);
-        completedCommandExitMode = 'natural';
-      },
       runUpdate: async () => {
         completedCommandExitMode = 'natural';
         const runUpdate = dependencies.runUpdate ?? defaultRunUpdate;

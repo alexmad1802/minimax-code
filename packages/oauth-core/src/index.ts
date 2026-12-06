@@ -12,4 +12,3 @@ export * from './factory.js';
 export * from './credential-store/types.js';
 export * from './credential-store/factory.js';
 export * from './credential-store/file-store.js';
-export * from './registration/index.js';
