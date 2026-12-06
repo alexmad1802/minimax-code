@@ -112,7 +112,7 @@ The CLI can create MiniMax accounts itself and add them to the pool, without a b
 node dist/cli.js register --mailboxes mailboxes.json --region global
 ```
 
-The IMAP host defaults to `imap.` plus the address domain and the port to `993`; set `host`, `port`, `username`, `password`, `secure`, and `mailbox` on a mailbox when the provider differs. `--password` sets the same password on each new account, and `--limit` stops after a number of mailboxes. A mailbox that fails is reported and the run continues.
+The IMAP host defaults to `imap.` plus the address domain and the port to `993`; set `host`, `port`, `username`, `password`, `secure`, and `mailbox` on a mailbox when the provider differs. A provider with a private certificate authority also needs `ca`. `--password` sets the same password on each new account, and `--limit` stops after a number of mailboxes. A mailbox that fails is reported and the run continues.
 
 Keep the mailbox file out of the repository: it holds passwords.
 

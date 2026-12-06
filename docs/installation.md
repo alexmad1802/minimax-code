@@ -140,7 +140,7 @@ mcode register --mailboxes mailboxes.json --region global
 ]
 ```
 
-Every mailbox needs an address and a password. The IMAP host defaults to `imap.` plus the address domain, the port to `993`, and the user name to the address. Set `host`, `port`, `username`, `password`, `secure`, and `mailbox` on a mailbox, or under its `imap` object, to override those defaults. `secure` is true for an implicit TLS connection (port 993) and false for a connection that is upgraded with STARTTLS (port 143).
+Every mailbox needs an address and a password. The IMAP host defaults to `imap.` plus the address domain, the port to `993`, and the user name to the address. Set `host`, `port`, `username`, `password`, `secure`, and `mailbox` on a mailbox, or under its `imap` object, to override those defaults. `secure` is true for an implicit TLS connection (port 993) and false for a connection that is upgraded with STARTTLS (port 143). A provider with a private certificate authority is reached with `ca` (the certificate in PEM form) and, when a certificate cannot be verified at all, `rejectUnauthorized: false`.
 
 Every registered account is stored as a backup account named after the address, so `mcode accounts` lists it and the failover logic can use it. `--password` sets the same password on each new account, and `--limit` stops after a number of mailboxes. A mailbox that fails is reported and the run continues with the next one.
 
