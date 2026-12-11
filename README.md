@@ -84,6 +84,17 @@ Complete sign-in in your browser, then open `mcode` and use `/status` to check y
 
 Token Plan requires an account with available credits. Builds from this repository and the published npm CLI `@minimax-ai/code@0.6.9` default to `~/.minimax` for user data (or `~/.minimax-<profile>` when a profile is selected). `MINIMAX_DATA_DIR` or `MAVIS_DATA_DIR` can override the data directory. The installer's `~/.minimax-code` installation directory is separate from this choice. See [Accounts and data](docs/installation.md#accounts-and-data) before locating or removing configuration and sessions.
 
+**Token Plan OAuth backup accounts.** Builds from this repository support batch sign-in for hundreds of backup accounts in one profile and region. If MiniMax rejects a model request for exhausted credits or quota before streaming output, the CLI retries with the next available backup. Quota reset times are saved across CLI restarts.
+
+After signing in to the primary account, put one unique local label per line in `accounts.txt`, such as `backup-001`. Run these commands from the repository root.
+
+```bash
+node dist/cli.js login --accounts-file accounts.txt --no-browser
+node dist/cli.js accounts
+```
+
+Approve each account in the browser. Rerun the same login command after an interruption to reuse completed sign-ins. For setup and troubleshooting, see the [OAuth backup account guide](docs/installation.md#back-up-minimax-token-plan-with-additional-oauth-accounts).
+
 <details>
 <summary>Use your own API key (BYOK)</summary>
 

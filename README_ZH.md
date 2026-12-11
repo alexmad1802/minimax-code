@@ -84,6 +84,17 @@ mcode login --region global
 
 Token Plan 需要账号与可用额度。从本仓库构建的版本与已发布的 npm CLI `@minimax-ai/code@0.6.9` 均默认将用户数据保存在 `~/.minimax`（选择 profile 时为 `~/.minimax-<profile>`）。`MINIMAX_DATA_DIR` 或 `MAVIS_DATA_DIR` 可以覆盖数据目录。安装脚本使用的 `~/.minimax-code` 安装目录与数据目录的选择是两回事。查找或删除配置和会话前，请参阅[账号与数据](docs/installation.md#accounts-and-data)。
 
+**Token Plan OAuth 备用账号。** 从本仓库构建的版本支持在同一 profile 和区域内批量登录数百个备用账号。如果 MiniMax 在输出内容前因余额或额度耗尽而拒绝模型请求，CLI 会切换到下一个可用的备用账号重试。额度重置时间会在 CLI 重启后保留。
+
+登录主账号后，在 `accounts.txt` 中每行填写一个唯一的本地名称，例如 `backup-001`。在仓库根目录运行以下命令。
+
+```bash
+node dist/cli.js login --accounts-file accounts.txt --no-browser
+node dist/cli.js accounts
+```
+
+在浏览器中逐个授权账号。若中途停止，再次运行同一登录命令即可复用已完成的授权。设置方法与故障排查见 [OAuth 备用账号指南](docs/installation.md#back-up-minimax-token-plan-with-additional-oauth-accounts)。
+
 <details>
 <summary>使用自己的 API Key（BYOK）</summary>
 
