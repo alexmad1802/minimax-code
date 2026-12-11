@@ -271,7 +271,7 @@ export class LocalModelResolver implements LocalModelResolverLike {
       return resolved;
     }
     const accounts = await this.options.listManagedOAuthAccounts?.().catch(() => undefined);
-    if (!accounts?.backups.length) return resolved;
+    if (!accounts || (!accounts.backups.length && !accounts.usage)) return resolved;
     const { loginEpoch, accessToken } = authContext;
     // Older OAuth profiles have no login epoch until their first token refresh.
     const primaryId = loginEpoch ?? createHash('sha256').update(accessToken).digest('hex');
@@ -287,6 +287,7 @@ export class LocalModelResolver implements LocalModelResolverLike {
       },
       origin: new URL(resolved.model.baseUrl).origin,
       fetch: this.options.fetchImpl ?? fetch,
+      logger: this.options.logger,
     });
     return { ...resolved, callLifecycle };
   }

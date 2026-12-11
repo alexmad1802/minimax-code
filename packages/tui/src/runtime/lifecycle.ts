@@ -68,7 +68,7 @@ import {
 import { TuiDailyCheckinApplication } from '../checkin/application.js';
 import type { TuiPermissionMode } from '../application/permission-mode.js';
 import { TuiDailyCheckinHttpGateway } from '../checkin/http-gateway.js';
-import { createMcodeSharedAuthSession, loadMcodeManagedOAuthAccounts } from './auth-session.js';
+import { createMcodeSharedAuthSession, loadMcodeManagedOAuthAccounts, readMcodeOAuthPool } from './auth-session.js';
 import type { McodeContextMode } from '@mavis/protocol/local';
 import { resolveTuiManagedBackendLane } from '../cli/environment.js';
 import {
@@ -473,7 +473,12 @@ export async function createTuiRuntime(
     configSource: dependencies.configSource,
     authContextGetter,
     ...(useSharedOAuth
-      ? { listManagedOAuthAccounts: () => loadMcodeManagedOAuthAccounts({ dataDir: options.dataDir, ...authScope }) }
+      ? {
+          listManagedOAuthAccounts: async () => ({
+            ...await loadMcodeManagedOAuthAccounts({ dataDir: options.dataDir, ...authScope }),
+            policy: getConfig().minimaxOAuthPool?.policy,
+          }),
+        }
       : {}),
     ...(routingContext ? { routingContextGetter: () => routingContext } : {}),
     authContextInvalidator: async (rejectedAccessToken, loginEpoch) => {
@@ -621,7 +626,10 @@ export async function createTuiRuntime(
           ? browserProvider.disposeSession.bind(browserProvider)
           : (sessionId) => disposeTuiBrowserSessionStorage(options.dataDir, sessionId),
         ...(useSharedOAuth
-          ? { synchronizeAuth: () => applySharedLease?.() ?? Promise.resolve() }
+          ? {
+              synchronizeAuth: () => applySharedLease?.() ?? Promise.resolve(),
+              getOAuthPoolSummary: async () => (await readMcodeOAuthPool({ dataDir: options.dataDir, ...authScope })).totals,
+            }
           : {}),
         tokenPlanAccountStatusGetter: (accountOptions) =>
           accountClient.getTokenPlanAccountStatus(undefined, accountOptions),

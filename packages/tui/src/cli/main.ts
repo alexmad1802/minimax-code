@@ -187,9 +187,11 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
         processRef.stdout.write(`${message}\n`);
         completedCommandExitMode = 'natural';
       },
-      runAccounts: async (region) => {
-        const { runTuiAccounts } = await import('./auth-command.js');
-        processRef.stdout.write(`${await runTuiAccounts({ region })}\n`);
+      runAccounts: async (request) => {
+        const { runTuiAccounts } = await import('./accounts-command.js');
+        const result = await runTuiAccounts(request, (text) => processRef.stderr.write(text));
+        processRef.stdout.write(`${result.output}\n`);
+        if (result.exitCode !== undefined) processRef.exitCode = result.exitCode;
         completedCommandExitMode = 'natural';
       },
       runUpdate: async () => {

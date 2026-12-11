@@ -172,6 +172,8 @@ export class AuthStateStore {
   }
 }
 
+const OAUTH_POOL_ACCOUNT_ID = /^(?:primary|backup):[a-z0-9-]{1,64}$/iu;
+
 /** Profile-local quota reset times shared by CLI processes. This file carries no OAuth credentials. */
 export class OAuthAccountCooldownStore {
   private readonly path: string;
@@ -195,7 +197,7 @@ export class OAuthAccountCooldownStore {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return new Map();
       return new Map(
         Object.entries(parsed).filter(
-          ([key, until]) => /^(?:primary|backup):[a-z0-9-]{1,64}$/iu.test(key) &&
+          ([key, until]) => OAUTH_POOL_ACCOUNT_ID.test(key) &&
             Number.isSafeInteger(until) && until > now,
         ),
       );
@@ -233,4 +235,136 @@ export class OAuthAccountCooldownStore {
       this.namespace.authHome,
     );
   }
+}
+
+export const DEFAULT_OAUTH_USAGE_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const OAUTH_USAGE_RETENTION_MS = 7 * DEFAULT_OAUTH_USAGE_WINDOW_MS;
+
+export interface OAuthAccountTokenUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly totalTokens: number;
+}
+
+export interface OAuthAccountUsage extends OAuthAccountTokenUsage {
+  readonly requests: number;
+  readonly windowStartedAtMs: number;
+  readonly lastUsedAtMs: number;
+}
+
+// Each row represents one completed attempt. Quota rejections have zero tokens.
+type UsageEvent = [atMs: number, inputTokens: number, outputTokens: number, totalTokens: number];
+
+interface UsageHistory {
+  lastUsedAtMs: number;
+  events: UsageEvent[];
+}
+
+/** Rolling, profile-local usage, with no request content or credentials. */
+export class OAuthAccountUsageStore {
+  private readonly path: string;
+  private readonly lock: CrossProcessAuthLock;
+
+  constructor(private readonly namespace: Pick<AuthNamespace, 'authHome' | 'namespaceHome'>) {
+    this.path = join(namespace.namespaceHome, 'account-usage.json');
+    this.lock = new CrossProcessAuthLock(join(namespace.namespaceHome, 'account-usage.lock'), {
+      root: namespace.authHome,
+    });
+  }
+
+  async read(windowMs = DEFAULT_OAUTH_USAGE_WINDOW_MS, now = Date.now()): Promise<Map<string, OAuthAccountUsage>> {
+    if (!Number.isSafeInteger(windowMs) || windowMs < 1 || windowMs > OAUTH_USAGE_RETENTION_MS) {
+      throw new RangeError('MiniMax OAuth usage window must be between 1 ms and 7 days.');
+    }
+    const windowStartedAtMs = Math.max(0, now - windowMs);
+    const result = new Map<string, OAuthAccountUsage>();
+    for (const [id, { lastUsedAtMs, events }] of await this.readHistory()) {
+      let requests = 0;
+      let inputTokens = 0;
+      let outputTokens = 0;
+      let totalTokens = 0;
+      for (const [atMs, input, output, total] of events) {
+        if (atMs <= windowStartedAtMs || atMs > now) continue;
+        requests += 1;
+        inputTokens += input;
+        outputTokens += output;
+        totalTokens += total;
+      }
+      result.set(id, { requests, inputTokens, outputTokens, totalTokens, windowStartedAtMs, lastUsedAtMs });
+    }
+    return result;
+  }
+
+  async record(id: string, usage?: OAuthAccountTokenUsage, atMs = Date.now()): Promise<void> {
+    const event: UsageEvent = [atMs, usage?.inputTokens ?? 0, usage?.outputTokens ?? 0, usage?.totalTokens ?? 0];
+    if (!OAUTH_POOL_ACCOUNT_ID.test(id) || !isUsageEvent(event)) {
+      throw new TypeError('Invalid MiniMax OAuth usage entry.');
+    }
+    await this.lock.withLock(async () => {
+      const current = await this.readHistory();
+      const account = current.get(id) ?? { lastUsedAtMs: 0, events: [] };
+      account.lastUsedAtMs = Math.max(atMs, account.lastUsedAtMs);
+      account.events.push(event);
+      // Preserve recording order when two completions have the same timestamp.
+      current.delete(id);
+      current.set(id, account);
+      const cutoff = Math.max(Date.now(), atMs) - OAUTH_USAGE_RETENTION_MS;
+      for (const history of current.values()) {
+        history.events = history.events.filter(([time]) => time > cutoff);
+      }
+      await this.write(current);
+    });
+  }
+
+  async clear(id: string): Promise<void> {
+    if (!(await this.readHistory()).has(id)) return;
+    await this.lock.withLock(async () => {
+      const current = await this.readHistory();
+      if (current.delete(id)) await this.write(current);
+    });
+  }
+
+  private async readHistory(): Promise<Map<string, UsageHistory>> {
+    try {
+      if (!(await prepareAuthDirectory(dirname(this.path), { root: this.namespace.authHome }))) {
+        return new Map();
+      }
+      const parsed = JSON.parse(await readFile(this.path, 'utf8')) as {
+        version?: number;
+        accounts?: Record<string, UsageHistory>;
+      } | null;
+      if (parsed?.version !== 1 || !parsed.accounts || typeof parsed.accounts !== 'object' ||
+          Array.isArray(parsed.accounts)) {
+        throw new TypeError('Unsupported MiniMax OAuth usage file.');
+      }
+      const result = new Map<string, UsageHistory>();
+      for (const [id, history] of Object.entries(parsed.accounts)) {
+        if (!OAUTH_POOL_ACCOUNT_ID.test(id) || !history || !isUsageNumber(history.lastUsedAtMs) ||
+            !Array.isArray(history.events) || !history.events.every(isUsageEvent)) {
+          throw new TypeError('Invalid MiniMax OAuth usage history.');
+        }
+        result.set(id, { lastUsedAtMs: history.lastUsedAtMs, events: history.events });
+      }
+      return result;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
+      throw error;
+    }
+  }
+
+  private write(current: ReadonlyMap<string, UsageHistory>): Promise<void> {
+    return atomicWritePrivateFile(
+      this.path,
+      JSON.stringify({ version: 1, accounts: Object.fromEntries(current) }),
+      this.namespace.authHome,
+    );
+  }
+}
+
+function isUsageNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isUsageEvent(value: unknown): value is UsageEvent {
+  return Array.isArray(value) && value.length === 4 && value.every(isUsageNumber);
 }

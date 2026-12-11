@@ -3,6 +3,7 @@ export * from './namespace.js';
 export * from './namespace-migration.js';
 export * from './state-store.js';
 export * from './cross-process-lock.js';
+export { atomicWritePrivateFile } from './fs/atomic-write.js';
 export * from './oauth-client.js';
 export * from './endpoint-config.js';
 export * from './auth-core.js';

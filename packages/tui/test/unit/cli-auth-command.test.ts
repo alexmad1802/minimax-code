@@ -6,6 +6,23 @@ import type { LoginOptions } from '@mavis/oauth-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { runTuiLogin, runTuiLoginBatch, runTuiLogout } from '../../src/cli/auth-command.js';
+import { createTuiProgram } from '../../src/cli/program.js';
+
+it('passes shared flags before and after the accounts subcommand', async () => {
+  const runAccounts = vi.fn(async () => undefined);
+  const cli = createTuiProgram({
+    version: '0.0.0', launchTui: vi.fn(), runExec: vi.fn(), runLogin: vi.fn(),
+    runLogout: vi.fn(), runUpdate: vi.fn(), runAccounts,
+  });
+  await cli.parseAsync([
+    'accounts', '--no-browser', 'add', '--count', '3', '--region', 'global',
+    '--data-dir', '/test-profile', '--dry-run', '--json',
+  ], { from: 'user' });
+  expect(runAccounts).toHaveBeenCalledExactlyOnceWith({
+    action: 'add', count: 3, region: 'en', dataDir: '/test-profile',
+    browser: false, dryRun: true, json: true,
+  });
+});
 
 describe('Minimax Code auth commands', () => {
   it.each([true, false])('returns after dispatching browser logout (%s)', async (openBrowser) => {

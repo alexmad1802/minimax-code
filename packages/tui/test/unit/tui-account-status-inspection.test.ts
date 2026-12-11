@@ -5,7 +5,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { normalizeAccountStatus } from "../../src/runtime/adapters/normalizers.js";
-import { formatTuiAccountStatus } from "../../src/tui/features/inspection/product-inspection.js";
+import {
+  createTuiAccountStatusInspection,
+  formatTuiAccountStatus,
+} from "../../src/tui/features/inspection/product-inspection.js";
 
 const nowMs = Date.UTC(2026, 9, 27, 7, 40);
 
@@ -39,6 +42,19 @@ function statusWithResets(
 describe("MCode /status account presentation", () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("shows OAuth pool totals and the nearest cooldown reset", () => {
+    const options = { oauthPool: {
+      accountCount: 3, requests: 27, inputTokens: 110, outputTokens: 90,
+      totalTokens: 200, nextResetAtMs: nowMs,
+    } };
+    const report = createTuiAccountStatusInspection(undefined, options);
+    expect(report.sections.map(({ title }) => title)).toContain("MiniMax OAuth pool");
+    const output = formatTuiAccountStatus(undefined, options);
+    expect(output).toContain("Accounts: 3");
+    expect(output).toContain("Usage (24h): 27 requests · 200 tokens");
+    expect(output).toContain(`Next reset: ${new Date(nowMs).toISOString()}`);
   });
 
   it("shows the editable profile name before the account email", () => {

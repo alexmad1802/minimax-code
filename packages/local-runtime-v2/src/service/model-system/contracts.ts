@@ -250,6 +250,18 @@ export interface ManagedOAuthAccount {
 
 export interface ManagedOAuthAccounts {
   readonly backups: readonly ManagedOAuthAccount[];
+  readonly policy?: NonNullable<Config['minimaxOAuthPool']>['policy'];
+  readonly usage?: {
+    read(windowMs?: number, now?: number): Promise<ReadonlyMap<string, {
+      readonly totalTokens: number;
+      readonly lastUsedAtMs: number;
+    }>>;
+    record(id: string, usage?: {
+      readonly inputTokens: number;
+      readonly outputTokens: number;
+      readonly totalTokens: number;
+    }, atMs?: number): Promise<void>;
+  };
   readonly cooldowns?: {
     read(): Promise<ReadonlyMap<string, number>>;
     record(until: ReadonlyMap<string, number>): Promise<void>;

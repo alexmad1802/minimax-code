@@ -1169,6 +1169,7 @@ export class TuiFeatureFlow {
             forceRefresh: true,
           })
           .catch(() => undefined);
+        const oauthPoolRequest = this.options.runtime.getOAuthPoolSummary?.().catch(() => undefined);
         const [permissionMode, workspaceGit, instructionSources] = await Promise.all([
           this.options.runtime.getPermissionMode().catch(() => undefined),
           this.options.runtime.getWorkspaceGitMetadata(workspaceDir).catch(() => undefined),
@@ -1192,10 +1193,10 @@ export class TuiFeatureFlow {
             accountLoading: true,
           }),
         });
-        const account = await accountRequest;
+        const [account, oauthPool] = await Promise.all([accountRequest, oauthPoolRequest]);
         return {
-          content: formatTuiAccountStatus(account, presentation),
-          inspection: createTuiAccountStatusInspection(account, presentation),
+          content: formatTuiAccountStatus(account, { ...presentation, oauthPool }),
+          inspection: createTuiAccountStatusInspection(account, { ...presentation, oauthPool }),
         };
       },
       { summary: "Couldn't load account status.", nextStep: 'Retry /status.' },

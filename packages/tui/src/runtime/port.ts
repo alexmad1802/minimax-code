@@ -25,6 +25,7 @@ import type { TuiMessage, TuiStreamEvent } from './stream-events.js';
 import type { McodeProviderRuntimePort } from '../provider/contract.js';
 import type { McodePluginRuntimeAccess } from '../plugin/contract.js';
 import type { TuiDailyCheckinOutcome } from '../checkin/application.js';
+import type { McodeOAuthPoolSummary } from './auth-session.js';
 import type {
   AbortSessionReq,
   CliSendMessageReq,
@@ -312,6 +313,7 @@ export interface TuiConfigurationPort extends McodeProviderRuntimePort {
     sessionId?: string,
     options?: TuiAccountStatusOptions,
   ): Promise<TuiAccountStatus>;
+  getOAuthPoolSummary?(): Promise<McodeOAuthPoolSummary | undefined>;
   getPermissionMode(): Promise<TuiPermissionMode | undefined>;
   setPermissionMode(mode: TuiPermissionMode): Promise<TuiPermissionMode>;
   /** Effective next-message suggestion switch; undefined when the Runtime has none. */
