@@ -117,7 +117,7 @@ Use the same profile and region for the primary account and its backups. The pri
 
 ### Register MiniMax accounts from your own mailboxes
 
-`mcode register` creates MiniMax accounts and adds them to the OAuth backup pool without a browser. It asks MiniMax to send a verification code to each address, reads the code over IMAP, verifies the address, and authorizes the account into the pool.
+`mcode register` asks MiniMax to send a verification code to each address, reads it over IMAP or through the Firstmail webmail panel, verifies the address, and adds the account to the OAuth backup pool. This automated flow works only when the account service accepts the code request without a human verification challenge. If MiniMax returns captcha error `1200063`, the command reports the failure and continues with the next mailbox. Complete registration in the official MiniMax browser flow for that address, then use `mcode login --region global --account <name>` to authorize it into the pool.
 
 ```bash
 mcode register --mailboxes mailboxes.json --region global
@@ -130,19 +130,22 @@ mcode register --mailboxes mailboxes.json --region global
   {
     "email": "first@example.com",
     "password": "the mailbox password",
+    "source": "imap",
     "host": "imap.example.com",
     "port": 993
   },
   {
     "email": "second@example.com",
-    "password": "the mailbox password"
+    "password": "the Firstmail mailbox password",
+    "source": "webmail",
+    "origin": "https://firstmail.ltd"
   }
 ]
 ```
 
-Every mailbox needs an address and a password. A mailbox that names no host is read through the panel of its provider. Set `"source": "imap"` to read it over IMAP: the host then defaults to `imap.` plus the address domain, the port to `993`, and the user name to the address. Set `host`, `port`, `username`, `password`, `secure`, and `mailbox` on a mailbox, or under its `imap` object, to override those defaults. `secure` is true for an implicit TLS connection (port 993) and false for a connection that is upgraded with STARTTLS (port 143). A provider with a private certificate authority is reached with `ca` (the certificate in PEM form) and, when a certificate cannot be verified at all, `rejectUnauthorized: false`.
+Every mailbox needs an address and a password. For an ordinary IMAP mailbox, set `"source": "imap"`: the host defaults to `imap.` plus the address domain, the port to `993`, and the user name to the address. Set `host`, `port`, `username`, `password`, `secure`, and `mailbox` on a mailbox, or under its `imap` object, to override those defaults. An explicit `host` also selects IMAP when `source` is omitted. `secure` is true for implicit TLS (port 993) and false for STARTTLS (port 143). A provider with a private certificate authority can use `ca` (the certificate in PEM form); `rejectUnauthorized: false` disables certificate verification.
 
-A mailbox that has no IMAP login is read through the panel of its provider instead. Leave `host` out, or set `"source": "webmail"`, and the panel is opened with the address and the password; `origin` names the panel when it is not the default one.
+For a Firstmail mailbox without IMAP access, set `"source": "webmail"`. When both `source` and `host` are omitted, the reader also selects Firstmail at `https://firstmail.ltd`; it does not discover a provider from the email domain. `origin` can select a compatible panel and must be an HTTP or HTTPS origin without credentials, a path, query, or fragment. Use HTTPS for remote panels. Redirects must stay within that exact origin, including scheme and port; HTTP failures and invalid API responses are reported as errors.
 
 Every registered account is stored as a backup account named after the address, so `mcode accounts` lists it and the failover logic can use it. `--password` sets the same password on each new account, and `--limit` stops after a number of mailboxes. A mailbox that fails is reported and the run continues with the next one.
 

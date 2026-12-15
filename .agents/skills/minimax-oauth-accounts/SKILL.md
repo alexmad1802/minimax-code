@@ -99,12 +99,12 @@ pnpm exec vitest run --config vitest.oss.config.mjs \
 
 ## 4. Register accounts from mailboxes
 
-The CLI can create MiniMax accounts itself and add them to the pool, without a browser. Give it a file with the mailboxes; it asks MiniMax for a verification code, reads the code over IMAP, verifies the address, and stores the account as a backup named after the address.
+The CLI requests a MiniMax verification code, reads it over IMAP or through the Firstmail webmail panel, verifies the address, and stores the account as a backup named after the address. The automated flow requires MiniMax to accept the code request without a human verification challenge. If the account service returns captcha error `1200063`, the command reports the failure and continues. Complete registration for that address in the official MiniMax browser flow, then authorize it with `node dist/cli.js login --region global --account <name>`.
 
 ```json
 [
-  { "email": "first@example.com", "password": "the mailbox password" },
-  { "email": "second@example.com", "password": "the mailbox password" }
+  { "email": "first@example.com", "password": "the mailbox password", "source": "imap" },
+  { "email": "second@example.com", "password": "the Firstmail mailbox password", "source": "webmail" }
 ]
 ```
 
@@ -112,7 +112,11 @@ The CLI can create MiniMax accounts itself and add them to the pool, without a b
 node dist/cli.js register --mailboxes mailboxes.json --region global
 ```
 
-The IMAP host defaults to `imap.` plus the address domain and the port to `993`; set `host`, `port`, `username`, `password`, `secure`, and `mailbox` on a mailbox when the provider differs. A provider with a private certificate authority also needs `ca`. A mailbox without an IMAP login is read through the panel of its provider; set `"source": "webmail"` when it should be read that way. `--password` sets the same password on each new account, and `--limit` stops after a number of mailboxes. A mailbox that fails is reported and the run continues.
+With `"source": "imap"`, the host defaults to `imap.` plus the address domain and the port to `993`; set `host`, `port`, `username`, `password`, `secure`, and `mailbox` on a mailbox when the provider differs. An explicit `host` also selects IMAP when `source` is omitted. A provider with a private certificate authority can use `ca`.
+
+With `"source": "webmail"`, or when both `source` and `host` are absent, the reader uses the Firstmail panel at `https://firstmail.ltd`. It does not discover a panel from the email domain. `origin` selects a compatible HTTP or HTTPS panel origin without credentials, a path, query, or fragment. Use HTTPS for remote panels. Redirects must stay within the configured origin; HTTP failures and invalid API responses are reported as errors.
+
+`--password` sets the same password on each new account, and `--limit` stops after a number of mailboxes. A mailbox that fails is reported and the run continues.
 
 Keep the mailbox file out of the repository: it holds passwords.
 

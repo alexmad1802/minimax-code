@@ -34,12 +34,9 @@ export class WebmailMailbox {
   private readonly timeoutMs: number;
   private readonly seen = new Map<string, string | undefined>();
 
-  private constructor(
-    private readonly options: WebmailMailboxOptions,
-    session: { cookies: Map<string, string> },
-  ) {
+  private constructor(options: WebmailMailboxOptions, session: { cookies: Map<string, string> }) {
     this.fetchImpl = options.fetchImpl ?? fetch;
-    this.origin = (options.origin ?? DEFAULT_ORIGIN).replace(/\/+$/, '');
+    this.origin = panelOrigin(options.origin ?? DEFAULT_ORIGIN);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     for (const [name, value] of session.cookies) this.cookies.set(name, value);
   }
@@ -59,7 +56,7 @@ export class WebmailMailbox {
       remember_me: 'on',
       next: '/webmail/login/',
     }).toString();
-    const response = await mailbox.request('POST', '/webmail/login/', {
+    await mailbox.request('POST', '/webmail/login/', {
       body,
       headers: {
         'content-type': 'application/x-www-form-urlencoded',
@@ -67,10 +64,7 @@ export class WebmailMailbox {
       },
     });
     if (!mailbox.cookies.has('webmail_sid')) {
-      throw new Error(`The webmail panel refused the login for ${options.email}.`);
-    }
-    if (response.status >= 400) {
-      throw new Error(`The webmail panel answered ${response.status}.`);
+      throw new Error('The webmail panel refused the login.');
     }
     return mailbox;
   }
@@ -103,15 +97,18 @@ export class WebmailMailbox {
   /** The inbox, newest first. */
   async listMessages(): Promise<WebmailMessage[]> {
     const response = await this.request('GET', `/webmail/api/emails?folder=inbox&t=${Date.now()}`);
-    const payload = asRecord(parseJson(response.text));
-    const emails = payload?.emails;
-    if (!Array.isArray(emails)) return [];
+    const payload = readPanelPayload(response.text);
+    const emails = payload.emails;
+    if (!Array.isArray(emails)) {
+      throw new Error('The webmail panel returned an invalid inbox.');
+    }
     const messages: WebmailMessage[] = [];
     for (const entry of emails) {
       const record = asRecord(entry);
-      if (!record) continue;
-      const id = readFirstString(record, ['id', 'email_id', 'message_id', 'uid']);
-      if (!id) continue;
+      const id = record && readFirstString(record, ['id', 'email_id', 'message_id', 'uid']);
+      if (!record || !id) {
+        throw new Error('The webmail panel returned an invalid inbox entry.');
+      }
       messages.push({
         id,
         subject: readFirstString(record, ['subject', 'title']),
@@ -125,23 +122,17 @@ export class WebmailMailbox {
   /** One message, with its body. */
   async readMessage(id: string): Promise<WebmailMessage> {
     const response = await this.request('GET', `/webmail/api/emails/${encodeURIComponent(id)}/`);
-    const payload = asRecord(parseJson(response.text));
-    const body = payload
-      ? (readFirstString(payload, [
-          'body',
-          'html',
-          'html_body',
-          'text',
-          'body_text',
-          'content',
-          'message',
-        ]) ?? response.text)
-      : response.text;
+    const payload = readPanelPayload(response.text);
+    const bodyKeys = ['body', 'html', 'html_body', 'text', 'body_text', 'content', 'message'];
+    const hasBody = bodyKeys.some((key) => typeof payload[key] === 'string');
+    if (!hasBody) {
+      throw new Error('The webmail panel returned an invalid message.');
+    }
     return {
       id,
-      subject: payload ? readFirstString(payload, ['subject', 'title']) : undefined,
-      from: payload ? readFirstString(payload, ['from', 'from_address', 'sender']) : undefined,
-      body,
+      subject: readFirstString(payload, ['subject', 'title']),
+      from: readFirstString(payload, ['from', 'from_address', 'sender']),
+      body: readFirstString(payload, bodyKeys) ?? '',
     };
   }
 
@@ -194,14 +185,30 @@ export class WebmailMailbox {
         });
         this.absorbCookies(response);
         const location = response.headers.get('location');
-        const isRedirect = response.status >= 300 && response.status < 400 && location;
+        const isRedirect = [301, 302, 303, 307, 308].includes(response.status) && location;
         if (!isRedirect) {
+          if (!response.ok) {
+            await response.body?.cancel();
+            throw new Error(`The webmail panel answered HTTP ${response.status}.`);
+          }
           return { status: response.status, text: await response.text() };
         }
-        url = new URL(location, url).toString();
+        await response.body?.cancel();
+        let destination: URL;
+        try {
+          destination = new URL(location, url);
+        } catch {
+          throw new Error('The webmail panel returned an invalid redirect.');
+        }
+        if (destination.origin !== this.origin || destination.username || destination.password) {
+          throw new Error('The webmail panel redirected outside its configured origin.');
+        }
+        url = destination.toString();
         if (response.status !== 307 && response.status !== 308) {
           currentMethod = 'GET';
           body = undefined;
+          delete headers['content-type'];
+          delete headers['content-length'];
         }
       }
       throw new Error('The webmail panel redirected too many times.');
@@ -211,7 +218,9 @@ export class WebmailMailbox {
   }
 
   private absorbCookies(response: Response): void {
-    const headers = response.headers as Headers & { getSetCookie?: () => string[] };
+    const headers = response.headers as Headers & {
+      getSetCookie?: () => string[];
+    };
     const cookies = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : [];
     for (const cookie of cookies) {
       const pair = cookie.split(';')[0];
@@ -223,12 +232,48 @@ export class WebmailMailbox {
   }
 }
 
-function parseJson(text: string): unknown {
+function panelOrigin(value: string): string {
+  let url: URL;
   try {
-    return JSON.parse(text);
+    url = new URL(value);
   } catch {
-    return undefined;
+    throw new Error('The webmail panel origin must be an HTTP or HTTPS origin.');
   }
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error(
+      'The webmail panel origin must be an HTTP or HTTPS origin without credentials or a path.',
+    );
+  }
+  return url.origin;
+}
+
+function readPanelPayload(text: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('The webmail panel returned invalid JSON.');
+  }
+  const payload = asRecord(parsed);
+  if (!payload) {
+    throw new Error('The webmail panel returned an invalid response.');
+  }
+  const errors = payload.errors;
+  if (
+    payload.success === false ||
+    payload.error ||
+    (Array.isArray(errors) ? errors.length > 0 : errors)
+  ) {
+    throw new Error('The webmail panel refused the request.');
+  }
+  return payload;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

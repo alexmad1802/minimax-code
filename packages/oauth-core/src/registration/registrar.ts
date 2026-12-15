@@ -62,9 +62,8 @@ const SPENT_CODE_SCAN_LIMIT = 25;
 /**
  * Registers one MiniMax account and returns the token that authorizes it.
  *
- * The steps are the ones a person performs: ask for a code, read it from the
- * mailbox, verify it (which creates the account), and approve the device
- * authorization the OAuth client started. Nothing here needs a browser.
+ * Reads an email code and approves the OAuth device authorization.
+ * A captcha challenge is reported to the caller for browser registration.
  */
 export async function registerAccount(
   options: RegisterAccountOptions,
